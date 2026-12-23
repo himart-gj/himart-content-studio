@@ -1,0 +1,25 @@
+{
+  "name": "경기광주점 콘텐츠 검수 스튜디오",
+  "short_name": "검수스튜디오",
+  "description": "롯데하이마트 경기광주점 주간 통합 기획 · 9:16 릴스 · 네이버 블로그 교차검수 및 원클릭 푸시 스튜디오",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F4F6F9",
+  "theme_color": "#FDFEFF",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon.svg",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
