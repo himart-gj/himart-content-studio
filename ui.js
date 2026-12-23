@@ -44,9 +44,9 @@
         if (sec) sec.classList.toggle('hidden', v !== viewName);
         if (btn) {
           if (v === viewName) {
-            btn.className = 'nav-tab px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors bg-[#FDFEFF] text-[#131924] shadow-sm';
+            btn.className = 'nav-tab px-2.5 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold text-center transition-colors bg-[#FDFEFF] text-[#131924] shadow-sm';
           } else {
-            btn.className = 'nav-tab px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors text-[#475467] hover:text-[#131924]';
+            btn.className = 'nav-tab px-2.5 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold text-center transition-colors text-[#475467] hover:text-[#131924]';
           }
         }
       });
@@ -99,6 +99,7 @@
 
       container.innerHTML = filtered.map(pair => `
         <div class="bg-[#FDFEFF] border border-[#E4E8F0] rounded-2xl overflow-hidden">
+          <!-- Day Header Strip -->
           <div class="px-5 py-3 bg-[#F4F6F9]/75 border-b border-[#E4E8F0] flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-2.5">
               <span class="w-7 h-7 rounded-lg bg-[#131924] text-white text-xs font-bold flex items-center justify-center">${pair.day}</span>
@@ -109,7 +110,9 @@
             </div>
           </div>
 
+          <!-- Two-Track Clean Split: Blog & Reels -->
           <div class="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-[#E4E8F0]">
+            <!-- Blog Track -->
             <div class="p-5 flex flex-col justify-between gap-4 hover:bg-[#F4F6F9]/40 transition-colors">
               <div class="space-y-2">
                 <div class="flex items-center justify-between gap-2">
@@ -130,6 +133,7 @@
               </div>
             </div>
 
+            <!-- Reels Track -->
             <div class="p-5 flex flex-col justify-between gap-4 hover:bg-[#F4F6F9]/40 transition-colors">
               <div class="space-y-2">
                 <div class="flex items-center justify-between gap-2">
@@ -153,6 +157,7 @@
         </div>
       `).join('');
 
+      // Attach jump handlers
       container.querySelectorAll('[data-jump-blog]').forEach(btn => {
         btn.addEventListener('click', () => {
           const id = btn.getAttribute('data-jump-blog');
@@ -193,6 +198,7 @@
     function renderReelsStudio() {
       const { item, verKey, ver } = getActiveReelsData();
 
+      // 1. Item selector list
       const listEl = document.getElementById('reels-item-list');
       listEl.innerHTML = Object.values(appState.reelsItems).map(r => {
         const active = r.id === item.id;
@@ -217,6 +223,7 @@
         });
       });
 
+      // 2. Version Tabs
       const verTabs = document.getElementById('reels-version-tabs');
       verTabs.innerHTML = Object.keys(item.versions).map(vk => {
         const active = vk === verKey;
@@ -231,6 +238,7 @@
         });
       });
 
+      // 3. Muse Review Panel
       const musePanel = document.getElementById('reels-muse-panel');
       musePanel.innerHTML = `
         <div class="flex items-center justify-between pt-1">
@@ -253,6 +261,7 @@
         </div>
       `;
 
+      // 4. Media & Scrubber Setup
       const bgImg = document.getElementById('reels-bg-image');
       if (!appState.customVideoObjectUrl) {
         bgImg.src = item.image;
@@ -266,6 +275,7 @@
       if (appState.reelsTime > item.durationSec) appState.reelsTime = 0;
       scrubber.value = String(appState.reelsTime);
 
+      // Mode buttons
       const isCover = appState.reelsDisplayMode === 'cover';
       document.getElementById('btn-reels-mode-video').className = isCover
         ? 'px-2.5 py-1 rounded-md text-xs font-medium text-[#475467]'
@@ -276,6 +286,7 @@
 
       document.getElementById('reels-safezone-guide').classList.toggle('hidden', !appState.reelsSafezoneVisible);
 
+      // Scene chips
       const chipsEl = document.getElementById('reels-scene-chips');
       chipsEl.innerHTML = ver.scenes.map((sc, idx) => `
         <button type="button" data-scene-start="${sc.start}" class="p-2 rounded-lg bg-[#F4F6F9] hover:bg-[#EFF4FF] text-left transition-colors">
@@ -357,16 +368,20 @@
 
       let bodyText = '';
       let charLimit = 360;
+      let lineLimit = 11;
 
       if (ch === 'insta') {
         bodyText = ver.instaCaption;
         charLimit = 360;
+        lineLimit = 11;
       } else if (ch === 'fb') {
         bodyText = ver.fbCaption;
         charLimit = 420;
+        lineLimit = 12;
       } else {
         bodyText = `[네이버 클립 제목 (30자 상한)]\n${ver.clipTitle}\n\n[추천 태그 4개]\n${ver.clipTags.join(' ')}`;
         charLimit = 30;
+        lineLimit = 4;
       }
 
       const measuredText = ch === 'clip' ? ver.clipTitle : bodyText;
@@ -441,6 +456,7 @@
     function renderBlogStudio() {
       const { item, verKey, ver } = getActiveBlogData();
 
+      // 1. Sidebar Post List
       const listEl = document.getElementById('blog-item-list');
       listEl.innerHTML = Object.values(appState.blogItems).map(b => {
         const active = b.id === item.id;
@@ -464,6 +480,7 @@
         });
       });
 
+      // 2. Version Switcher
       const verTabs = document.getElementById('blog-version-tabs');
       verTabs.innerHTML = Object.keys(item.versions).map(vk => {
         const active = vk === verKey;
@@ -477,6 +494,7 @@
         });
       });
 
+      // 3. Muse Feedback & Audit
       document.getElementById('blog-muse-panel').innerHTML = `
         <div class="flex items-center justify-between pt-1">
           <span class="font-bold text-[#131924]">${ver.status}</span>
@@ -498,6 +516,7 @@
         </div>
       `;
 
+      // 4. Block Arrangement Outline
       const typeNames = {
         lead: '도입 3줄 리드 (fs19)',
         image: '2x Retina 오픈캔버스 비주얼',
@@ -518,6 +537,7 @@
         </div>
       `).join('');
 
+      // 5. Viewport Stats & Toggle Styling
       const isMobile = appState.blogViewport === 'mobile';
       document.getElementById('btn-blog-vp-mobile').className = isMobile
         ? 'px-3 py-1.5 rounded-md text-xs font-semibold bg-[#FDFEFF] text-[#131924] shadow-sm inline-flex items-center gap-1.5'
@@ -529,20 +549,29 @@
       document.getElementById('blog-stat-title-len').textContent = `제목 ${ver.title.length}자 (45자 이하 PASS)`;
       document.getElementById('blog-stat-char-len').textContent = `공백제외 ${item.charCount.toLocaleString()}자 · GEO ${item.geoScore}`;
 
+      // 6. Render Realistic Naver Blog SmartEditor Article
       const canvas = document.getElementById('blog-editor-canvas');
       canvas.className = (isMobile ? 'se-canvas-mobile' : 'se-canvas-pc') + ' bg-[#FDFEFF] overflow-hidden transition-all';
 
       const blocksHtml = ver.blocks.map(bl => {
-        if (bl.type === 'lead') return `<p class="se-fs19">${bl.text}</p>`;
-        if (bl.type === 'heading') return `<div class="pt-4 pb-1 border-l-[3px] border-[#131924] pl-3.5"><h4 class="se-fs24">${bl.text}</h4></div>`;
-        if (bl.type === 'paragraph') return `<p class="se-fs16">${bl.html || bl.text}</p>`;
+        if (bl.type === 'lead') {
+          return `<p class="se-fs19">${bl.text}</p>`;
+        }
+        if (bl.type === 'heading') {
+          return `<div class="pt-4 pb-1 border-l-[3px] border-[#131924] pl-3.5"><h4 class="se-fs24">${bl.text}</h4></div>`;
+        }
+        if (bl.type === 'paragraph') {
+          return `<p class="se-fs16">${bl.html || bl.text}</p>`;
+        }
         if (bl.type === 'image') {
           return `<figure class="my-2 -mx-5 sm:mx-0">
             <img src="${bl.src}" alt="${bl.caption || '블로그 본문 비주얼'}" class="w-full h-auto block sm:rounded-xl border-y sm:border border-[#E4E8F0]">
             ${bl.caption ? `<figcaption class="px-5 sm:px-1 pt-2 text-xs text-[#667085] text-center">${bl.caption}</figcaption>` : ''}
           </figure>`;
         }
-        if (bl.type === 'quote') return `<blockquote class="my-3 py-4 px-5 bg-[#F4F6F9] rounded-xl text-[15px] font-bold text-[#131924] leading-relaxed">“${bl.text}”</blockquote>`;
+        if (bl.type === 'quote') {
+          return `<blockquote class="my-3 py-4 px-5 bg-[#F4F6F9] rounded-xl text-[15px] font-bold text-[#131924] leading-relaxed">“${bl.text}”</blockquote>`;
+        }
         if (bl.type === 'table') {
           const ths = (bl.headers || []).map(h => `<th class="py-2.5 px-3 text-left text-xs font-bold text-[#131924] bg-[#F4F6F9] border-b border-[#E4E8F0]">${h}</th>`).join('');
           const trs = (bl.rows || []).map(r => `<tr class="border-b border-[#E4E8F0] last:border-0">${r.map((c, ci) => `<td class="py-2.5 px-3 text-xs ${ci === 0 ? 'font-bold text-[#131924]' : 'text-[#475467]'} leading-relaxed">${c}</td>`).join('')}</tr>`).join('');
@@ -572,7 +601,9 @@
             </div>
           </a>`;
         }
-        if (bl.type === 'note') return `<p class="se-fs13 pt-1">${bl.text}</p>`;
+        if (bl.type === 'note') {
+          return `<p class="se-fs13 pt-1">${bl.text}</p>`;
+        }
         if (bl.type === 'place_map') {
           return `<div class="mt-4 border border-[#E4E8F0] rounded-xl overflow-hidden bg-[#FDFEFF]">
             <div class="h-24 bg-[#F4F6F9] relative flex items-center justify-center border-b border-[#E4E8F0]">
@@ -593,11 +624,14 @@
       }).join('');
 
       canvas.innerHTML = `
+        <!-- Naver Blog Top Chrome -->
         <div class="px-5 py-3 bg-[#F4F6F9]/70 border-b border-[#E4E8F0] flex items-center justify-between text-xs text-[#667085]">
           <span class="font-semibold text-[#131924]">가전도감 · 롯데하이마트 경기광주점</span>
           <span>스마트에디터 ONE 미리보기</span>
         </div>
+
         <div class="p-5 sm:p-7 space-y-5">
+          <!-- Board & Title -->
           <div class="space-y-2 pb-4 border-b border-[#E4E8F0]">
             <div class="text-xs font-bold text-[#1D4ED8]">${item.board}</div>
             <h3 class="text-[22px] sm:text-[25px] font-extrabold text-[#131924] leading-[1.34] tracking-tight">${ver.title}</h3>
@@ -607,7 +641,11 @@
               <span class="tabular-nums">${item.scheduledAt}</span>
             </div>
           </div>
-          <div class="space-y-5">${blocksHtml}</div>
+
+          <!-- Content Blocks -->
+          <div class="space-y-5">
+            ${blocksHtml}
+          </div>
         </div>
       `;
 
@@ -646,7 +684,7 @@
       if (badge) {
         badge.textContent = appState.bridgeConnected
           ? `실시간 시트 동기화됨 (${appState.lastSyncedAt || '방금'})`
-          : '예시 데이터 모드 (우측 상단 시트·파일 연동에서 시트 직결)';
+          : '예시 데이터 모드 (우측 상단 연동·푸시설정에서 시트 직결)';
         badge.className = appState.bridgeConnected
           ? 'px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[#EFF4FF] text-[#1D4ED8]'
           : 'px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[#F4F6F9] text-[#475467]';
@@ -744,7 +782,7 @@
           });
         });
         renderPushMonitor();
-        showToast(`[시뮬레이션 반영] 실제 Gmail 푸시를 쏘려면 '시트·파일 연동'에 Apps Script URL을 등록해 주세요.`);
+        showToast(`[시뮬레이션 반영] 실제 Gmail 푸시를 쏘려면 '연동·푸시설정'에 Apps Script URL을 등록해 주세요.`);
         return;
       }
 
@@ -774,10 +812,12 @@
     }
 
     document.addEventListener('DOMContentLoaded', () => {
+      // Main view tabs
       document.querySelectorAll('.nav-tab').forEach(btn => {
         btn.addEventListener('click', () => switchView(btn.getAttribute('data-view')));
       });
 
+      // Plan filters
       document.querySelectorAll('.day-chip').forEach(chip => {
         chip.addEventListener('click', () => {
           appState.dayFilter = chip.getAttribute('data-day');
@@ -796,6 +836,7 @@
         renderPlanView();
       });
 
+      // Reels controls
       document.getElementById('btn-reels-play').addEventListener('click', () => {
         appState.reelsPlaying = !appState.reelsPlaying;
         const iconHolder = document.getElementById('btn-reels-play');
@@ -843,6 +884,7 @@
         copyTextSafe(text, '릴스 본문이');
       });
 
+      // Local MP4 file preview loader
       document.getElementById('local-mp4-input').addEventListener('change', (e) => {
         const file = e.target.files && e.target.files[0];
         if (!file) return;
@@ -860,6 +902,7 @@
         renderReelsStudio();
       });
 
+      // Blog controls
       document.getElementById('btn-blog-vp-mobile').addEventListener('click', () => {
         appState.blogViewport = 'mobile';
         renderBlogStudio();
@@ -878,6 +921,7 @@
         copyTextSafe(plain, '블로그 원고 전문이');
       });
 
+      // Modal open/close & JSON importer
       const syncModal = document.getElementById('sync-modal');
       document.getElementById('btn-open-sync').addEventListener('click', () => {
         syncModal.classList.remove('hidden');
@@ -974,6 +1018,7 @@
         }
       });
 
+      // Live Push & Bridge Event Delegation
       loadSavedBridgeConfig();
       renderPushMonitor();
       if (appState.bridgeUrl) fetchLiveSheetStatus(true);
@@ -1018,6 +1063,84 @@
         triggerPushCommand(act, tab, id, noteVal);
       });
 
+      // =====================================================================
+      // PWA INSTALL PROMPT & STANDALONE APP EXPERIENCE
+      // =====================================================================
+      let deferredInstallPrompt = null;
+      const installBtn = document.getElementById('btn-install-app');
+      const installLabel = document.getElementById('label-install-app');
+      const installModal = document.getElementById('install-app-modal');
+      const directInstallBox = document.getElementById('pwa-direct-install-box');
+      const nativeInstallTrigger = document.getElementById('btn-trigger-native-install');
+
+      const isStandalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+      if (isStandalone && installLabel) {
+        installLabel.textContent = '앱 실행중';
+      }
+
+      window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        deferredInstallPrompt = e;
+        if (directInstallBox) directInstallBox.classList.remove('hidden');
+        if (installLabel && !isStandalone) installLabel.textContent = '앱 다운로드';
+      });
+
+      window.addEventListener('appinstalled', () => {
+        deferredInstallPrompt = null;
+        if (directInstallBox) directInstallBox.classList.add('hidden');
+        if (installModal) installModal.classList.add('hidden');
+        if (installLabel) installLabel.textContent = '설치 완료';
+        showToast('콘텐츠 검수 스튜디오 앱이 기기에 설치되었습니다.');
+      });
+
+      if (installBtn) {
+        installBtn.addEventListener('click', async () => {
+          if (deferredInstallPrompt) {
+            deferredInstallPrompt.prompt();
+            try {
+              const choice = await deferredInstallPrompt.userChoice;
+              if (choice && choice.outcome === 'accepted') {
+                deferredInstallPrompt = null;
+              }
+            } catch (err) {}
+            return;
+          }
+          if (installModal) installModal.classList.remove('hidden');
+        });
+      }
+
+      if (nativeInstallTrigger) {
+        nativeInstallTrigger.addEventListener('click', async () => {
+          if (!deferredInstallPrompt) return;
+          deferredInstallPrompt.prompt();
+          try {
+            await deferredInstallPrompt.userChoice;
+            deferredInstallPrompt = null;
+            if (installModal) installModal.classList.add('hidden');
+          } catch (err) {}
+        });
+      }
+
+      const closeInstallBtn = document.getElementById('btn-close-install');
+      if (closeInstallBtn && installModal) {
+        closeInstallBtn.addEventListener('click', () => installModal.classList.add('hidden'));
+        installModal.addEventListener('click', (e) => {
+          if (e.target === installModal) installModal.classList.add('hidden');
+        });
+      }
+
+      const copyAppUrlBtn = document.getElementById('btn-copy-app-url');
+      if (copyAppUrlBtn) {
+        copyAppUrlBtn.addEventListener('click', () => {
+          copyTextSafe('https://himart-gj.github.io/himart-content-studio/', '스튜디오 앱 주소가');
+        });
+      }
+
+      if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      }
+
+      // Initial render
       renderPlanView();
       if (window.lucide) window.lucide.createIcons();
     });

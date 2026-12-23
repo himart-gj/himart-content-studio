@@ -4,6 +4,14 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>롯데하이마트 경기광주점 · 콘텐츠 검수 스튜디오</title>
+  <meta name="theme-color" content="#FDFEFF">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="검수스튜디오">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="data:image/png;base64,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">
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <style>
@@ -40,6 +48,7 @@
       font-variant-numeric: tabular-nums;
     }
 
+    /* Clean Scrollbars */
     ::-webkit-scrollbar {
       width: 6px;
       height: 6px;
@@ -52,6 +61,7 @@
       border-radius: 999px;
     }
 
+    /* 9:16 Phone Simulator Frame */
     .phone-frame {
       width: 100%;
       max-width: 344px;
@@ -79,6 +89,7 @@
       100% { transform: scale(1.09) translateY(-8px); }
     }
 
+    /* Naver SmartEditor Typography Emulation */
     .se-canvas-mobile {
       max-width: 412px;
       margin: 0 auto;
@@ -137,6 +148,7 @@
       color: #131924;
     }
 
+    /* Toast transition */
     .toast-enter {
       transform: translateY(0);
       opacity: 1;
@@ -150,14 +162,32 @@
 </head>
 <body class="min-h-screen flex flex-col">
 
+  <!-- Top Clean Studio Header (Responsive 2-row on Mobile, 1-row on Desktop so App Download button is ALWAYS crystal clear) -->
   <header class="sticky top-0 z-30 bg-[#FDFEFF]/95 backdrop-blur border-b border-[#E4E8F0]">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
-      <div class="flex items-center gap-3 min-w-0">
-        <div class="w-8 h-8 rounded-lg bg-[#131924] text-white flex items-center justify-center font-bold text-sm shrink-0">H</div>
+    <div class="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-2.5 lg:py-0 lg:h-16 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2.5">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <svg viewBox="0 0 512 512" class="w-9 h-9 rounded-[10px] shadow-sm shrink-0" aria-hidden="true">
+          <defs>
+            <linearGradient id="hdrBgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#192130"/>
+              <stop offset="100%" stop-color="#0F141E"/>
+            </linearGradient>
+            <linearGradient id="hdrCobaltGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#3B82F6"/>
+              <stop offset="100%" stop-color="#1D4ED8"/>
+            </linearGradient>
+          </defs>
+          <rect x="0" y="0" width="512" height="512" rx="116" fill="url(#hdrBgGrad)"/>
+          <rect x="136" y="132" width="58" height="248" rx="20" fill="#FDFEFF"/>
+          <rect x="318" y="218" width="58" height="162" rx="20" fill="#FDFEFF"/>
+          <rect x="170" y="232" width="172" height="52" rx="14" fill="#FDFEFF"/>
+          <circle cx="347" cy="158" r="40" fill="url(#hdrCobaltGrad)"/>
+          <path d="M330 158.5L342 170.5L365 146.5" fill="none" stroke="#FDFEFF" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
         <div class="min-w-0">
           <div class="flex items-center gap-2">
-            <h1 class="text-[15px] sm:text-base font-bold text-[#131924] truncate">경기광주점 콘텐츠 검수 스튜디오</h1>
-            <span class="hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium bg-[#F4F6F9] text-[#475467]">
+            <h1 class="text-[14.5px] sm:text-base font-extrabold text-[#131924] truncate">경기광주점 콘텐츠 검수 스튜디오</h1>
+            <span class="hidden xl:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium bg-[#F4F6F9] text-[#475467]">
               <span class="w-1.5 h-1.5 rounded-full bg-[#1D4ED8]"></span>자동 루프 가동중
             </span>
           </div>
@@ -165,33 +195,41 @@
         </div>
       </div>
 
-      <nav class="flex items-center bg-[#F4F6F9] p-1 rounded-xl shrink-0" aria-label="주요 화면 전환">
-        <button id="nav-plan" type="button" data-view="plan" class="nav-tab px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors bg-[#FDFEFF] text-[#131924] shadow-sm">
-          주간 계획서
+      <!-- Action Buttons (Always visible top-right on both Mobile & PC) -->
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0 lg:order-3">
+        <button id="btn-install-app" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-bold bg-[#1D4ED8] text-white hover:bg-[#1E40AF] shadow-sm transition-colors">
+          <i data-lucide="download" class="w-3.5 h-3.5"></i>
+          <span id="label-install-app">앱 설치</span>
         </button>
-        <button id="nav-reels" type="button" data-view="reels" class="nav-tab px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors text-[#475467] hover:text-[#131924]">
-          릴스 미리보기
-        </button>
-        <button id="nav-blog" type="button" data-view="blog" class="nav-tab px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors text-[#475467] hover:text-[#131924]">
-          블로그 미리보기
-        </button>
-      </nav>
-
-      <div class="flex items-center gap-2 shrink-0">
-        <button id="btn-live-refresh" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-[#F4F6F9] text-[#131924] hover:bg-[#E4E8F0] transition-colors">
+        <button id="btn-live-refresh" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-[#F4F6F9] text-[#131924] hover:bg-[#E4E8F0] transition-colors" aria-label="실시간 새로고침">
           <i data-lucide="refresh-cw" class="w-3.5 h-3.5 text-[#1D4ED8]"></i>
           <span class="hidden md:inline">실시간 새로고침</span>
         </button>
-        <button id="btn-open-sync" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium bg-[#131924] text-white hover:bg-[#1E293B] transition-colors">
-          <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+        <button id="btn-open-sync" type="button" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-[#131924] text-white hover:bg-[#1E293B] transition-colors">
+          <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i>
           <span class="hidden sm:inline">시트·파일 연동</span>
         </button>
       </div>
+
+      <!-- Primary View Switcher (Full-width clean pill bar on mobile row 2, centered inline on desktop) -->
+      <nav class="w-full lg:w-auto lg:order-2 grid grid-cols-3 lg:flex items-center bg-[#F4F6F9] p-1 rounded-xl shrink-0" aria-label="주요 화면 전환">
+        <button id="nav-plan" type="button" data-view="plan" class="nav-tab px-2.5 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold text-center transition-colors bg-[#FDFEFF] text-[#131924] shadow-sm">
+          주간 계획서
+        </button>
+        <button id="nav-reels" type="button" data-view="reels" class="nav-tab px-2.5 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold text-center transition-colors text-[#475467] hover:text-[#131924]">
+          릴스 미리보기
+        </button>
+        <button id="nav-blog" type="button" data-view="blog" class="nav-tab px-2.5 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold text-center transition-colors text-[#475467] hover:text-[#131924]">
+          블로그 미리보기
+        </button>
+      </nav>
     </div>
   </header>
 
+  <!-- Main Workspace -->
   <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
 
+    <!-- Live Modification Verification & One-Click Push Control Center -->
     <section id="live-push-monitor" class="bg-[#FDFEFF] border border-[#E4E8F0] rounded-2xl p-4 sm:p-5">
       <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div class="flex items-start sm:items-center gap-3">
@@ -211,10 +249,15 @@
         </div>
       </div>
 
+      <!-- Expandable Actionable Queue for Unmodified / Pending Items -->
       <div id="pending-push-drawer" class="mt-4 pt-4 border-t border-[#E4E8F0] space-y-2.5"></div>
     </section>
 
+    <!-- =========================================================
+         VIEW 1: WEEKLY INTEGRATED PLAN (주간 통합 계획서)
+         ========================================================= -->
     <section id="view-plan" class="space-y-6">
+      <!-- Top Summary Strip (No Nested Clutter Boxes) -->
       <div class="bg-[#FDFEFF] border border-[#E4E8F0] rounded-2xl p-5 sm:p-6">
         <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5 pb-5 border-b border-[#E4E8F0]">
           <div>
@@ -226,6 +269,7 @@
             <h2 class="text-xl sm:text-2xl font-extrabold text-[#131924] tracking-tight">월~금 블로그 5편 · 릴스 5편 교차 검수 보드</h2>
           </div>
 
+          <!-- Week & Filter Controls -->
           <div class="flex flex-wrap items-center gap-2">
             <div class="inline-flex bg-[#F4F6F9] p-1 rounded-lg" id="day-filter-group">
               <button type="button" data-day="ALL" class="day-chip px-2.5 py-1 rounded-md text-xs font-semibold bg-[#FDFEFF] text-[#131924] shadow-sm">전체</button>
@@ -245,6 +289,7 @@
           </div>
         </div>
 
+        <!-- 4 Clean Key Metrics -->
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 pt-5">
           <div>
             <div class="text-xs text-[#667085]">주간 편성 슬롯</div>
@@ -277,12 +322,17 @@
         </div>
       </div>
 
+      <!-- Day-by-Day Paired Schedule Cards (Clean Hairline Rows) -->
       <div id="plan-schedule-list" class="space-y-4"></div>
     </section>
 
+    <!-- =========================================================
+         VIEW 2: REELS PREVIEW STUDIO (릴스 9:16 영상 · 본문 미리보기)
+         ========================================================= -->
     <section id="view-reels" class="hidden">
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
 
+        <!-- Left Column: Reels Selector & Muse Review History (3 cols) -->
         <div class="lg:col-span-3 space-y-4">
           <div class="bg-[#FDFEFF] border border-[#E4E8F0] rounded-2xl p-4">
             <div class="flex items-center justify-between mb-3">
@@ -295,6 +345,7 @@
             <div id="reels-item-list" class="space-y-1.5"></div>
           </div>
 
+          <!-- Muse Review & Version Diff Box -->
           <div class="bg-[#FDFEFF] border border-[#E4E8F0] rounded-2xl p-4 space-y-3">
             <div class="flex items-center justify-between">
               <span class="text-xs font-semibold text-[#667085]">버전 비교 (v1 ↔ v2)</span>
@@ -304,6 +355,7 @@
           </div>
         </div>
 
+        <!-- Center Column: Actual 9:16 Mobile Screen Simulator (5 cols) -->
         <div class="lg:col-span-5 bg-[#FDFEFF] border border-[#E4E8F0] rounded-2xl p-5 flex flex-col items-center">
           <div class="w-full flex items-center justify-between mb-4">
             <div class="flex items-center gap-2">
@@ -316,24 +368,29 @@
             </div>
           </div>
 
+          <!-- 9:16 Phone Device -->
           <div class="phone-frame select-none">
             <div class="phone-media-stage">
-              <img id="reels-bg-image" src="data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20720%201280%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g1%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%231E293B%22/%3E%3Cstop%20offset%3D%2250%25%22%20stop-color%3D%22%230F172A%22/%3E%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%231E3A8A%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect%20width%3D%22720%22%20height%3D%221280%22%20fill%3D%22url%28%23g1%29%22/%3E%3C/svg%3E" alt="릴스 배경 비주얼" class="w-full h-full object-cover ken-burns-active">
+              <img id="reels-bg-image" src="data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20720%201280%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g1%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%231E293B%22/%3E%3Cstop%20offset%3D%2250%25%22%20stop-color%3D%22%230F172A%22/%3E%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%231E3A8A%22/%3E%3C/linearGradient%3E%3CradialGradient%20id%3D%22r1%22%20cx%3D%220.75%22%20cy%3D%220.2%22%20r%3D%220.6%22%3E%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%2393C5FD%22%20stop-opacity%3D%220.35%22/%3E%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%230F172A%22%20stop-opacity%3D%220%22/%3E%3C/radialGradient%3E%3C/defs%3E%3Crect%20width%3D%22720%22%20height%3D%221280%22%20fill%3D%22url%28%23g1%29%22/%3E%3Crect%20width%3D%22720%22%20height%3D%221280%22%20fill%3D%22url%28%23r1%29%22/%3E%3Crect%20x%3D%2284%22%20y%3D%22250%22%20width%3D%22248%22%20height%3D%22740%22%20rx%3D%228%22%20fill%3D%22%23334155%22%20stroke%3D%22%2364748B%22%20stroke-width%3D%222%22/%3E%3Cline%20x1%3D%22208%22%20y1%3D%22250%22%20x2%3D%22208%22%20y2%3D%22990%22%20stroke%3D%22%231E293B%22%20stroke-width%3D%223%22/%3E%3Cline%20x1%3D%2284%22%20y1%3D%22610%22%20x2%3D%22332%22%20y2%3D%22610%22%20stroke%3D%22%231E293B%22%20stroke-width%3D%223%22/%3E%3Crect%20x%3D%22364%22%20y%3D%22340%22%20width%3D%22252%22%20height%3D%22650%22%20rx%3D%228%22%20fill%3D%22%23475569%22%20stroke%3D%22%2394A3B8%22%20stroke-width%3D%222%22/%3E%3Ccircle%20cx%3D%22490%22%20cy%3D%22510%22%20r%3D%2278%22%20fill%3D%22%230F172A%22%20stroke%3D%22%23CBD5E1%22%20stroke-width%3D%224%22/%3E%3Ccircle%20cx%3D%22490%22%20cy%3D%22810%22%20r%3D%2278%22%20fill%3D%22%230F172A%22%20stroke%3D%22%23CBD5E1%22%20stroke-width%3D%224%22/%3E%3C/svg%3E" alt="릴스 배경 비주얼" class="w-full h-full object-cover ken-burns-active">
               <video id="reels-real-video" class="hidden w-full h-full object-cover" playsinline loop></video>
               <div class="absolute inset-0 bg-gradient-to-b from-black/45 via-black/15 to-black/75"></div>
             </div>
 
+            <!-- Safe Zone Guide Toggle Overlay -->
             <div id="reels-safezone-guide" class="hidden absolute inset-x-4 top-[22%] bottom-[22%] border border-dashed border-sky-300/80 rounded-xl pointer-events-none flex items-start justify-end p-2">
               <span class="text-[10px] font-semibold bg-black/60 text-sky-200 px-1.5 py-0.5 rounded">피드 크롭 안전영역 (y:420~1500)</span>
             </div>
 
+            <!-- Top Instagram Reels Header Chrome -->
             <div class="relative z-10 px-4 pt-4 flex items-center justify-between text-white/90 text-xs font-semibold">
               <span>Reels</span>
               <span id="reels-timecode-pill" class="font-mono text-[11px] bg-black/45 backdrop-blur px-2 py-0.5 rounded-full tabular-nums">00.0s / 17.8s</span>
             </div>
 
+            <!-- Dynamic Motion Typography Overlay (Changes by Scene Timecode!) -->
             <div id="reels-motion-overlay" class="relative z-10 px-5 flex flex-col justify-center h-[68%]"></div>
 
+            <!-- Bottom Reels Social Chrome -->
             <div class="absolute inset-x-0 bottom-0 z-10 px-4 pb-5 pt-6 bg-gradient-to-t from-black/80 to-transparent text-white">
               <div class="flex items-end justify-between gap-3">
                 <div class="min-w-0">
@@ -357,6 +414,7 @@
             </div>
           </div>
 
+          <!-- Transport & Scene Scrubber Controls -->
           <div class="w-full mt-5 space-y-3">
             <div class="flex items-center gap-3">
               <button id="btn-reels-play" type="button" class="w-9 h-9 rounded-full bg-[#131924] text-white flex items-center justify-center hover:bg-[#1E293B] transition-colors shrink-0" aria-label="재생 또는 일시정지">
@@ -367,10 +425,12 @@
                 안전선
               </button>
             </div>
+            <!-- Scene Jump Chips -->
             <div id="reels-scene-chips" class="grid grid-cols-4 gap-1.5"></div>
           </div>
         </div>
 
+        <!-- Right Column: Multi-Channel Caption & Compliance Audit (4 cols) -->
         <div class="lg:col-span-4 space-y-4">
           <div class="bg-[#FDFEFF] border border-[#E4E8F0] rounded-2xl p-5">
             <div class="flex items-center justify-between gap-2 pb-3 border-b border-[#E4E8F0]">
@@ -384,8 +444,13 @@
               </button>
             </div>
 
+            <!-- Live Character / Line / Compliance Meter -->
             <div id="reels-caption-metrics" class="grid grid-cols-3 gap-2 py-3 border-b border-[#E4E8F0] text-center"></div>
+
+            <!-- Actual Caption Body -->
             <div id="reels-caption-body" class="mt-3 text-[13.5px] leading-relaxed text-[#1E293B] whitespace-pre-line max-h-[340px] overflow-y-auto pr-1"></div>
+
+            <!-- Automated Compliance Checklist -->
             <div id="reels-compliance-tags" class="mt-4 pt-3 border-t border-[#E4E8F0] flex flex-wrap gap-1.5"></div>
           </div>
         </div>
@@ -393,9 +458,13 @@
       </div>
     </section>
 
+    <!-- =========================================================
+         VIEW 3: NAVER BLOG PREVIEW STUDIO (블로그 이미지 · 본문 배열 미리보기)
+         ========================================================= -->
     <section id="view-blog" class="hidden">
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
 
+        <!-- Left Sidebar: Post List, Viewport Toggle, Muse Audit (4 cols) -->
         <div class="lg:col-span-4 space-y-4">
           <div class="bg-[#FDFEFF] border border-[#E4E8F0] rounded-2xl p-4">
             <div class="flex items-center justify-between mb-3">
@@ -405,6 +474,7 @@
             <div id="blog-item-list" class="space-y-1.5"></div>
           </div>
 
+          <!-- Blog Muse Audit & SEO Score Panel -->
           <div class="bg-[#FDFEFF] border border-[#E4E8F0] rounded-2xl p-4 space-y-3">
             <div class="flex items-center justify-between">
               <span class="text-xs font-semibold text-[#667085]">검수 버전 &amp; 피드백</span>
@@ -413,13 +483,16 @@
             <div id="blog-muse-panel" class="space-y-2.5 text-xs leading-relaxed"></div>
           </div>
 
+          <!-- Block Arrangement Outline -->
           <div class="bg-[#FDFEFF] border border-[#E4E8F0] rounded-2xl p-4">
             <div class="text-xs font-bold text-[#131924] mb-2.5">스마트에디터 블록 배열 구조</div>
             <div id="blog-block-outline" class="space-y-1.5 text-xs text-[#475467]"></div>
           </div>
         </div>
 
+        <!-- Right Main Stage: Real Naver SmartEditor Layout Renderer (8 cols) -->
         <div class="lg:col-span-8 space-y-4">
+          <!-- Preview Toolbar -->
           <div class="bg-[#FDFEFF] border border-[#E4E8F0] rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
             <div class="flex items-center gap-2">
               <div class="inline-flex bg-[#F4F6F9] p-0.5 rounded-lg">
@@ -442,6 +515,7 @@
             </div>
           </div>
 
+          <!-- Actual SmartEditor Rendered Paper -->
           <div id="blog-preview-wrapper" class="py-2">
             <article id="blog-editor-canvas" class="se-canvas-mobile bg-[#FDFEFF] overflow-hidden"></article>
           </div>
@@ -452,6 +526,9 @@
 
   </main>
 
+  <!-- =========================================================
+       MODAL: GOOGLE DRIVE / SHEETS QUICK LINKS & LIVE JSON/CSV IMPORTER
+       ========================================================= -->
   <div id="sync-modal" class="hidden fixed inset-0 z-50 bg-[#131924]/50 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-[#FDFEFF] border border-[#E4E8F0] rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl">
       <div class="flex items-start justify-between gap-4 pb-4 border-b border-[#E4E8F0]">
@@ -464,6 +541,7 @@
         </button>
       </div>
 
+      <!-- Live Apps Script Bridge Endpoint & Private PIN Lock -->
       <div class="p-4 rounded-xl bg-[#F4F6F9] space-y-3">
         <div class="flex items-center justify-between">
           <span class="text-xs font-bold text-[#131924]">1. 실시간 시트 조회 · 원클릭 푸시 브릿지 설정 (내 브라우저에만 암호화 저장)</span>
@@ -480,6 +558,7 @@
         </div>
       </div>
 
+      <!-- Direct Official Workspace Links -->
       <div class="space-y-2">
         <div class="text-xs font-bold text-[#131924]">전용 폴더 · 통합 대장 원클릭 이동</div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
@@ -502,6 +581,7 @@
         </div>
       </div>
 
+      <!-- Paste JSON or TSV Importer -->
       <div class="space-y-2.5 pt-2 border-t border-[#E4E8F0]">
         <div class="flex items-center justify-between">
           <label for="import-textarea" class="text-xs font-bold text-[#131924]">블로그 `post_data.json` 또는 시트 복사 행 붙여넣기</label>
@@ -518,11 +598,87 @@
     </div>
   </div>
 
+  <!-- =========================================================
+       MODAL: PWA APP INSTALL & STANDALONE SHORTCUT GUIDE
+       ========================================================= -->
+  <div id="install-app-modal" class="hidden fixed inset-0 z-50 bg-[#131924]/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-[#FDFEFF] border border-[#E4E8F0] rounded-2xl max-w-md w-full p-6 space-y-5 shadow-2xl">
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex items-center gap-3.5">
+          <svg viewBox="0 0 512 512" class="w-14 h-14 rounded-2xl shadow-md shrink-0" aria-hidden="true">
+          <defs>
+            <linearGradient id="mdlBgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#192130"/>
+              <stop offset="100%" stop-color="#0F141E"/>
+            </linearGradient>
+            <linearGradient id="mdlCobaltGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#3B82F6"/>
+              <stop offset="100%" stop-color="#1D4ED8"/>
+            </linearGradient>
+          </defs>
+          <rect x="0" y="0" width="512" height="512" rx="116" fill="url(#mdlBgGrad)"/>
+          <rect x="136" y="132" width="58" height="248" rx="20" fill="#FDFEFF"/>
+          <rect x="318" y="218" width="58" height="162" rx="20" fill="#FDFEFF"/>
+          <rect x="170" y="232" width="172" height="52" rx="14" fill="#FDFEFF"/>
+          <circle cx="347" cy="158" r="40" fill="url(#mdlCobaltGrad)"/>
+          <path d="M330 158.5L342 170.5L365 146.5" fill="none" stroke="#FDFEFF" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+          <div>
+            <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[#EFF4FF] text-[#1D4ED8]">전용 스튜디오 앱</span>
+            <h3 class="text-base font-extrabold text-[#131924] mt-1">콘텐츠 검수 스튜디오 설치</h3>
+            <p class="text-xs text-[#667085] mt-0.5">주소창 없는 독립 풀스크린 앱으로 실행됩니다.</p>
+          </div>
+        </div>
+        <button id="btn-close-install" type="button" class="p-1.5 rounded-lg text-[#667085] hover:bg-[#F4F6F9]" aria-label="닫기">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Direct Native Install Prompt Trigger (Shown prominently when Chrome/Edge/Android supports beforeinstallprompt) -->
+      <div id="pwa-direct-install-box" class="hidden p-4 rounded-xl bg-[#EFF4FF] border border-[#1D4ED8]/20 space-y-2.5">
+        <div class="text-xs font-bold text-[#131924]">현재 브라우저에서 원클릭 바로 설치가 지원됩니다</div>
+        <button id="btn-trigger-native-install" type="button" class="w-full py-2.5 px-4 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors shadow-sm">
+          <i data-lucide="download" class="w-4 h-4"></i>지금 홈 화면 · PC 앱으로 바로 설치하기
+        </button>
+      </div>
+
+      <!-- Device-Specific Clean Steps (iOS / Android / Desktop) -->
+      <div class="space-y-2.5 text-xs">
+        <div class="p-3.5 rounded-xl bg-[#F4F6F9] space-y-1">
+          <div class="font-bold text-[#131924] flex items-center justify-between">
+            <span>아이폰 · 아이패드 (Safari / Chrome)</span>
+            <span class="text-[11px] font-semibold text-[#1D4ED8]">iOS 홈 화면 앱</span>
+          </div>
+          <p class="text-[#475467] leading-relaxed">하단(또는 우측 상단) <strong>공유 버튼(□↑)</strong>을 누른 뒤 <strong>‘홈 화면에 추가’</strong>를 선택하면 전용 아이콘 앱으로 생성됩니다.</p>
+        </div>
+
+        <div class="p-3.5 rounded-xl bg-[#F4F6F9] space-y-1">
+          <div class="font-bold text-[#131924] flex items-center justify-between">
+            <span>갤럭시 · 안드로이드 &amp; PC (Chrome / Edge)</span>
+            <span class="text-[11px] font-semibold text-[#1D4ED8]">독립 실행형 앱</span>
+          </div>
+          <p class="text-[#475467] leading-relaxed">주소창 우측의 <strong>앱 설치 아이콘</strong> 또는 우측 상단 메뉴(⋮)에서 <strong>‘앱 설치 / 홈 화면에 추가’</strong>를 누르면 일반 앱처럼 설치됩니다.</p>
+        </div>
+      </div>
+
+      <!-- Offline Single-File HTML Backup Download -->
+      <div class="pt-3 border-t border-[#E4E8F0] flex items-center justify-between gap-3">
+        <div class="text-[11px] text-[#667085]">
+          배포 주소: <span class="font-mono text-[#131924]">himart-gj.github.io/himart-content-studio</span>
+        </div>
+        <button id="btn-copy-app-url" type="button" class="shrink-0 px-3 py-1.5 rounded-lg bg-[#131924] hover:bg-[#1E293B] text-white text-xs font-semibold transition-colors">
+          앱 주소 복사
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Clean Bottom Toast -->
   <div id="app-toast" class="fixed bottom-5 right-5 z-50 bg-[#131924] text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-lg transition-all duration-200 toast-hidden">
     클립보드에 복사되었습니다.
   </div>
 
-  <script src="./data.js"></script>
+    <script src="./data.js"></script>
   <script src="./ui.js"></script>
 </body>
 </html>
