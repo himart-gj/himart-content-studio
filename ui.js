@@ -293,6 +293,7 @@ async function fetchDirectLiveSheets(silent) {
     parseInspectionRows(reelsTbl.rows, 'reels', 9, 13, 14, 15);
     parseInspectionRows(blogTbl.rows, 'blog', 8, 12, 13, 14);
 
+    // 실제 승인·발송완료된 최근 릴스(자동발송큐 최신 3건, GitHub CDN MP4 직결) 병합 -> 수정지시 vs 승인된 것 즉시 비교 가능!
     const validReelsQueue = queueTbl.rows.filter(r =>
       String(r[2] || '').trim() === 'video' &&
       /^https:\/\//.test(String(r[3] || '').trim())
@@ -332,6 +333,7 @@ async function fetchDirectLiveSheets(silent) {
       });
     });
 
+    // 실제 승인·발행된 최근 네이버 블로그(발행이력 최신 3건 + 12/23 전체 스마트에디터 블록 JSON) 병합
     const validBlogs = blogHistTbl.rows.filter(r => /^\d+$/.test(String(r[0] || '').trim()) && String(r[2] || '').trim());
     validBlogs.slice(-3).reverse().forEach(r => {
       const pubTime = String(r[1] || '').trim();
@@ -375,6 +377,7 @@ async function fetchDirectLiveSheets(silent) {
       });
     });
 
+    // 주간기획 교차잠금 편성표 파싱
     const crosslock = [];
     lockTbl.rows.forEach(r => {
       const dt = String(r[0] || '').trim();
@@ -401,6 +404,7 @@ async function fetchDirectLiveSheets(silent) {
     const now = new Date();
     appState.lastSyncedAt = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
+    // 기본 비교 쌍 자동 세팅 (왼쪽: 수정지시 항목, 오른쪽: 승인완료 항목)
     const firstAction = merged.find(it => classifyItemBucket(it) === 'ACTION_NEEDED') || merged[0];
     const firstApproved = merged.find(it => classifyItemBucket(it) === 'APPROVED' && (!firstAction || it.tabKey === firstAction.tabKey))
       || merged.find(it => classifyItemBucket(it) === 'APPROVED')
@@ -507,6 +511,9 @@ function updateHeaderBadge() {
   badge.className = 'hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F1F5F9] text-[#4E5968] text-[11.5px] font-bold truncate';
 }
 
+// =========================================================================
+// 실제 인스타그램 릴스 화면 렌더러 (9:16 휴대폰 + 우측 아이콘 + 하단 계정·캡션 더보기)
+// =========================================================================
 function buildInstagramReelsPhoneHtml(opts) {
   const uid = 'ig_' + Math.random().toString(36).slice(2, 9);
   const videoUrl = opts.videoUrl || '';
@@ -558,6 +565,7 @@ function buildInstagramReelsPhoneHtml(opts) {
     <div class="ig-phone-shell ${compact ? 'compact' : ''} select-none" data-ig-shell="${uid}">
       ${mediaInnerHtml}
 
+      <!-- 상단 인스타 Reels 헤더 -->
       <div class="ig-top-gradient absolute inset-x-0 top-0 px-3.5 pt-3 pb-5 flex items-center justify-between text-white pointer-events-none z-10">
         <div class="flex items-center gap-1.5">
           <span class="text-[13px] font-extrabold tracking-tight drop-shadow">Reels</span>
@@ -566,6 +574,7 @@ function buildInstagramReelsPhoneHtml(opts) {
         <i data-lucide="camera" class="w-4 h-4 text-white/90"></i>
       </div>
 
+      <!-- 우측 인스타 액션 레일 -->
       <div class="absolute right-2.5 bottom-16 z-10 flex flex-col items-center gap-3.5 text-white pointer-events-none">
         <div class="flex flex-col items-center gap-0.5">
           <i data-lucide="heart" class="w-5 h-5 drop-shadow"></i>
@@ -583,6 +592,7 @@ function buildInstagramReelsPhoneHtml(opts) {
         </div>
       </div>
 
+      <!-- 하단 계정 프로필 & 실제 인스타 본문 오버레이 (더보기 클릭 시 펼침) -->
       <div class="ig-bottom-gradient absolute inset-x-0 bottom-0 px-3.5 pt-10 pb-3.5 text-white z-10">
         <div class="flex items-center gap-2 mb-1.5 pr-9">
           <div class="w-6 h-6 rounded-full bg-[#E60012] text-white text-[10px] font-black flex items-center justify-center shrink-0 border border-white/40">H</div>
@@ -609,10 +619,16 @@ function buildInstagramReelsPhoneHtml(opts) {
   `;
 }
 
+// =========================================================================
+// 실제 네이버 블로그 스마트에디터 ONE 모바일 뷰어 렌더러
+// =========================================================================
 function formatBlogInlineMarkup(text) {
   let s = escapeHtml(text || '');
+  // **굵게**
   s = s.replace(/\*\*([^*]+)\*\*/g, '<strong class="font-extrabold text-[#131924]">$1</strong>');
+  // {hl_#HEX:텍스트} 형광펜
   s = s.replace(/\{hl_(#[0-9a-fA-F]{3,8}):([^}]+)\}/g, '<mark style="background-color:$1" class="px-1 py-0.5 rounded text-[#131924] font-bold">$2</mark>');
+  // {#HEX:텍스트} 글자색
   s = s.replace(/\{(#[0-9a-fA-F]{3,8}):([^}]+)\}/g, '<span style="color:$1" class="font-extrabold">$2</span>');
   return s;
 }
@@ -707,6 +723,7 @@ function buildNaverBlogMobileHtml(postData, fallbackItem) {
 
   return `
     <div class="naver-phone-shell">
+      <!-- 네이버 블로그 모바일 상단 앱 바 -->
       <div class="bg-[#03C75A] text-white px-4 py-2.5 flex items-center justify-between text-xs font-extrabold">
         <div class="flex items-center gap-1.5">
           <span class="w-5 h-5 rounded bg-white text-[#03C75A] font-black flex items-center justify-center text-[11px]">N</span>
@@ -715,6 +732,7 @@ function buildNaverBlogMobileHtml(postData, fallbackItem) {
         <span class="text-[11px] bg-black/15 px-2 py-0.5 rounded-full">이미지 ${postData.blocks.filter(x => x.type === 'image').length}장</span>
       </div>
 
+      <!-- 블로그 제목 영역 -->
       <div class="p-5 pb-4 border-b border-[#E2E8F0] space-y-2">
         <div class="text-[11.5px] font-extrabold text-[#03C75A]">${escapeHtml(postData.category || '홈케어 청소,장리폼 등')}</div>
         <h4 class="text-[19px] font-extrabold text-[#131924] leading-[1.38] break-keep">${escapeHtml(postData.title || '')}</h4>
@@ -727,9 +745,11 @@ function buildNaverBlogMobileHtml(postData, fallbackItem) {
         </div>
       </div>
 
+      <!-- 블로그 스마트에디터 실제 본문 & 2x Retina 이미지 배열 -->
       <div class="p-5 space-y-3 max-h-[620px] overflow-y-auto">
         ${blocksHtml}
 
+        <!-- 하단 네이버 스마트플레이스 지도 카드 -->
         <div class="mt-4 p-3.5 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] flex items-center justify-between gap-3">
           <div class="min-w-0">
             <div class="text-[11px] font-extrabold text-[#03C75A]">네이버 스마트플레이스 장소 첨부</div>
@@ -749,6 +769,9 @@ function buildNaverBlogMobileHtml(postData, fallbackItem) {
   `;
 }
 
+// =========================================================================
+// 메인 렌더링 & 수정지시 vs 승인된 것 1:1 비교 보드
+// =========================================================================
 function renderApp() {
   updateHeaderBadge();
 
@@ -823,6 +846,7 @@ function renderSideBySideComparisonBoard() {
   const approvedPool = pool.filter(it => classifyItemBucket(it) === 'APPROVED');
 
   const leftCandidates = actionPool.length ? actionPool : pool;
+  const rightCandidates = pool;
 
   let leftItem = pool.find(it => `${it.tabKey}::${it.itemId}` === appState.compareLeftKey) || leftCandidates[0];
   let rightItem = pool.find(it => `${it.tabKey}::${it.itemId}` === appState.compareRightKey)
@@ -831,6 +855,7 @@ function renderSideBySideComparisonBoard() {
   appState.compareLeftKey = `${leftItem.tabKey}::${leftItem.itemId}`;
   appState.compareRightKey = `${rightItem.tabKey}::${rightItem.itemId}`;
 
+  // 왼쪽이 REEL-20261225(수정요청)이고 리워크 v2 번들이 있을 때 "같은 항목 v1 vs v2 비교" 또는 "다른 승인완료 릴스와 비교" 선택 지원!
   const hasSameItemRework = leftItem.bundle && Array.isArray(leftItem.bundle.revisions) && leftItem.bundle.revisions.length >= 2;
   const useSameReworkRight = appState.compareRightMode === 'REWORK_V2' && hasSameItemRework;
 
@@ -1036,7 +1061,7 @@ function renderInspectionItemList() {
   if (filtered.length === 0) {
     listEl.innerHTML = emptyStateHtml(
       '선택한 필터에 해당하는 항목이 없습니다',
-      '상단의 [전체 실제 내역] 또는 [수정 vs 승인 비교] 카드를 눌러 확인해 보세요.'
+      '상단의 [전체 실제 내역] 또는 [수정지시 vs 승인 비교] 카드를 눌러 확인해 보세요.'
     );
     return;
   }
@@ -1136,6 +1161,9 @@ function emptyStateHtml(title, desc) {
   `;
 }
 
+// =========================================================================
+// 상세 모달: 실제 인스타 릴스(페북 탭 전환 + v1/v2 나란히 보기) & 네이버 블로그 뷰어
+// =========================================================================
 function openItemDetailModal(key) {
   const [tabKey, itemId] = String(key || '').split('::');
   const item = appState.items.find(it => it.tabKey === tabKey && it.itemId === itemId);
@@ -1161,7 +1189,7 @@ function openItemDetailModal(key) {
         <div class="rounded-2xl bg-[#F8FAFC] border border-[#E2E8F0] p-4 space-y-4">
           <div class="flex items-center justify-between gap-2 flex-wrap">
             <div class="text-xs font-extrabold text-[#131924]">실제 인스타그램 릴스 화면 미리보기 (수정지시 v1 ↔ 수정반영 v2 동시 비교)</div>
-            <span class="text-[11px] font-bold text-[#1B64DA]">가운데 재생(▶)을 누르면 실제 사운드와 함께 즉시 재생됩니다</span>
+            <span class="text-[11px] font-bold text-[#1B64DA]">우측 상단 스피커 버튼으로 Lyria 음악 청취 가능</span>
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
@@ -1205,7 +1233,7 @@ function openItemDetailModal(key) {
           <div class="lg:col-span-5 rounded-2xl bg-[#F8FAFC] border border-[#E2E8F0] p-4">
             ${buildInstagramReelsPhoneHtml({
               videoUrl: item.cdnVideoUrl || (item.link && item.link.endsWith('.mp4') ? item.link : ''),
-              videoB64Url: item.cdnVideoB64Url || '',
+          videoB64Url: item.cdnVideoB64Url || '',
               coverUrl: item.cdnCoverUrl || '',
               rawLink: item.link,
               instaBody: item.instaBody || item.summary,
@@ -1240,6 +1268,7 @@ function openItemDetailModal(key) {
     stageHtml = buildNaverBlogMobileHtml(item.postData || (item.bundle && item.bundle.post_data), item);
   }
 
+  // 하단 수정지시 vs 반영내역 비교 박스 & 직접 푸시 컨트롤
   const captionBoxesForPair = hasReworkPair ? `
     <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
       <div class="rounded-2xl border border-[#E2E8F0] bg-[#FDFEFF] p-4 space-y-2">
@@ -1338,6 +1367,7 @@ function renderLocalBlogPreview(rawText) {
   if (window.lucide) window.lucide.createIcons();
 }
 
+// 전역 클릭 위임: 인스타 릴스 음소거 토글 & 캡션 더보기 펼침
 document.addEventListener('click', (e) => {
   const playDrv = e.target.closest('[data-play-drive]');
   if (playDrv) {
@@ -1345,7 +1375,6 @@ document.addEventListener('click', (e) => {
     playDrv.outerHTML = `<iframe src="https://drive.google.com/file/d/${escapeHtml(did)}/preview" allow="autoplay; fullscreen" class="w-full h-full border-0 bg-black relative z-30"></iframe>`;
     return;
   }
-
   const muteBtn = e.target.closest('[data-toggle-mute]');
   if (muteBtn) {
     const vid = document.getElementById(muteBtn.getAttribute('data-toggle-mute'));
