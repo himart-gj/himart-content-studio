@@ -846,6 +846,7 @@ function renderSideBySideComparisonBoard() {
   const approvedPool = pool.filter(it => classifyItemBucket(it) === 'APPROVED');
 
   const leftCandidates = actionPool.length ? actionPool : pool;
+  const rightCandidates = pool;
 
   let leftItem = pool.find(it => `${it.tabKey}::${it.itemId}` === appState.compareLeftKey) || leftCandidates[0];
   let rightItem = pool.find(it => `${it.tabKey}::${it.itemId}` === appState.compareRightKey)
@@ -854,6 +855,7 @@ function renderSideBySideComparisonBoard() {
   appState.compareLeftKey = `${leftItem.tabKey}::${leftItem.itemId}`;
   appState.compareRightKey = `${rightItem.tabKey}::${rightItem.itemId}`;
 
+  // 왼쪽이 REEL-20261225(수정요청)이고 리워크 v2 번들이 있을 때 "같은 항목 v1 vs v2 비교" 또는 "다른 승인완료 릴스와 비교" 선택 지원!
   const hasSameItemRework = leftItem.bundle && Array.isArray(leftItem.bundle.revisions) && leftItem.bundle.revisions.length >= 2;
   const useSameReworkRight = appState.compareRightMode === 'REWORK_V2' && hasSameItemRework;
 
@@ -1059,7 +1061,7 @@ function renderInspectionItemList() {
   if (filtered.length === 0) {
     listEl.innerHTML = emptyStateHtml(
       '선택한 필터에 해당하는 항목이 없습니다',
-      '상단의 [전체 실제 내역] 또는 [수정 vs 승인 비교] 카드를 눌러 확인해 보세요.'
+      '상단의 [전체 실제 내역] 또는 [수정지시 vs 승인 비교] 카드를 눌러 확인해 보세요.'
     );
     return;
   }
@@ -1187,7 +1189,7 @@ function openItemDetailModal(key) {
         <div class="rounded-2xl bg-[#F8FAFC] border border-[#E2E8F0] p-4 space-y-4">
           <div class="flex items-center justify-between gap-2 flex-wrap">
             <div class="text-xs font-extrabold text-[#131924]">실제 인스타그램 릴스 화면 미리보기 (수정지시 v1 ↔ 수정반영 v2 동시 비교)</div>
-            <span class="text-[11px] font-bold text-[#1B64DA]">가운데 재생(▶)을 누르면 실제 사운드와 함께 즉시 재생됩니다</span>
+            <span class="text-[11px] font-bold text-[#1B64DA]">가운데 재생 버튼을 누르면 오리지널 사운드와 함께 바로 재생됩니다</span>
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
@@ -1231,7 +1233,7 @@ function openItemDetailModal(key) {
           <div class="lg:col-span-5 rounded-2xl bg-[#F8FAFC] border border-[#E2E8F0] p-4">
             ${buildInstagramReelsPhoneHtml({
               videoUrl: item.cdnVideoUrl || (item.link && item.link.endsWith('.mp4') ? item.link : ''),
-              videoB64Url: item.cdnVideoB64Url || '',
+          videoB64Url: item.cdnVideoB64Url || '',
               coverUrl: item.cdnCoverUrl || '',
               rawLink: item.link,
               instaBody: item.instaBody || item.summary,
@@ -1266,6 +1268,7 @@ function openItemDetailModal(key) {
     stageHtml = buildNaverBlogMobileHtml(item.postData || (item.bundle && item.bundle.post_data), item);
   }
 
+  // 하단 수정지시 vs 반영내역 비교 박스 & 직접 푸시 컨트롤
   const captionBoxesForPair = hasReworkPair ? `
     <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
       <div class="rounded-2xl border border-[#E2E8F0] bg-[#FDFEFF] p-4 space-y-2">
@@ -1364,7 +1367,7 @@ function renderLocalBlogPreview(rawText) {
   if (window.lucide) window.lucide.createIcons();
 }
 
-// 전역 클릭 위임: Drive 비디오 인라인 재생, 인스타 릴스 음소거 토글 & 캡션 더보기 펼침
+// 전역 클릭 위임: 인스타 릴스 음소거 토글 & 캡션 더보기 펼침
 document.addEventListener('click', (e) => {
   const playDrv = e.target.closest('[data-play-drive]');
   if (playDrv) {
@@ -1372,7 +1375,6 @@ document.addEventListener('click', (e) => {
     playDrv.outerHTML = `<iframe src="https://drive.google.com/file/d/${escapeHtml(did)}/preview" allow="autoplay; fullscreen" class="w-full h-full border-0 bg-black relative z-30"></iframe>`;
     return;
   }
-
   const muteBtn = e.target.closest('[data-toggle-mute]');
   if (muteBtn) {
     const vid = document.getElementById(muteBtn.getAttribute('data-toggle-mute'));
