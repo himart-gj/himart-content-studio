@@ -44,9 +44,9 @@
         if (sec) sec.classList.toggle('hidden', v !== viewName);
         if (btn) {
           if (v === viewName) {
-            btn.className = 'nav-tab px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors bg-[#FDFEFF] text-[#131924] shadow-sm';
+            btn.className = 'nav-tab px-2.5 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold text-center transition-colors bg-[#FDFEFF] text-[#131924] shadow-sm';
           } else {
-            btn.className = 'nav-tab px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors text-[#475467] hover:text-[#131924]';
+            btn.className = 'nav-tab px-2.5 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold text-center transition-colors text-[#475467] hover:text-[#131924]';
           }
         }
       });

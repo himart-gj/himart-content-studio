@@ -162,10 +162,10 @@
 </head>
 <body class="min-h-screen flex flex-col">
 
-  <!-- Top Clean Studio Header -->
+  <!-- Top Clean Studio Header (Responsive 2-row on Mobile, 1-row on Desktop so App Download button is ALWAYS crystal clear) -->
   <header class="sticky top-0 z-30 bg-[#FDFEFF]/95 backdrop-blur border-b border-[#E4E8F0]">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
-      <div class="flex items-center gap-3 min-w-0">
+    <div class="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-2.5 lg:py-0 lg:h-16 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2.5">
+      <div class="flex items-center gap-2.5 min-w-0">
         <svg viewBox="0 0 512 512" class="w-9 h-9 rounded-[10px] shadow-sm shrink-0" aria-hidden="true">
           <defs>
             <linearGradient id="hdrBgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -186,8 +186,8 @@
         </svg>
         <div class="min-w-0">
           <div class="flex items-center gap-2">
-            <h1 class="text-[15px] sm:text-base font-bold text-[#131924] truncate">경기광주점 콘텐츠 검수 스튜디오</h1>
-            <span class="hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium bg-[#F4F6F9] text-[#475467]">
+            <h1 class="text-[14.5px] sm:text-base font-extrabold text-[#131924] truncate">경기광주점 콘텐츠 검수 스튜디오</h1>
+            <span class="hidden xl:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium bg-[#F4F6F9] text-[#475467]">
               <span class="w-1.5 h-1.5 rounded-full bg-[#1D4ED8]"></span>자동 루프 가동중
             </span>
           </div>
@@ -195,34 +195,34 @@
         </div>
       </div>
 
-      <!-- Primary View Switcher -->
-      <nav class="flex items-center bg-[#F4F6F9] p-1 rounded-xl shrink-0" aria-label="주요 화면 전환">
-        <button id="nav-plan" type="button" data-view="plan" class="nav-tab px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors bg-[#FDFEFF] text-[#131924] shadow-sm">
-          주간 계획서
-        </button>
-        <button id="nav-reels" type="button" data-view="reels" class="nav-tab px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors text-[#475467] hover:text-[#131924]">
-          릴스 미리보기
-        </button>
-        <button id="nav-blog" type="button" data-view="blog" class="nav-tab px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors text-[#475467] hover:text-[#131924]">
-          블로그 미리보기
-        </button>
-      </nav>
-
-      <!-- Live Sync & Push Controls -->
-      <div class="flex items-center gap-2 shrink-0">
-        <button id="btn-install-app" type="button" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-[#EFF4FF] text-[#1D4ED8] hover:bg-[#DCEAFE] transition-colors">
+      <!-- Action Buttons (Always visible top-right on both Mobile & PC) -->
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0 lg:order-3">
+        <button id="btn-install-app" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-bold bg-[#1D4ED8] text-white hover:bg-[#1E40AF] shadow-sm transition-colors">
           <i data-lucide="download" class="w-3.5 h-3.5"></i>
           <span id="label-install-app">앱 설치</span>
         </button>
-        <button id="btn-live-refresh" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-[#F4F6F9] text-[#131924] hover:bg-[#E4E8F0] transition-colors">
+        <button id="btn-live-refresh" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-[#F4F6F9] text-[#131924] hover:bg-[#E4E8F0] transition-colors" aria-label="실시간 새로고침">
           <i data-lucide="refresh-cw" class="w-3.5 h-3.5 text-[#1D4ED8]"></i>
           <span class="hidden md:inline">실시간 새로고침</span>
         </button>
-        <button id="btn-open-sync" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium bg-[#131924] text-white hover:bg-[#1E293B] transition-colors">
-          <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+        <button id="btn-open-sync" type="button" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-[#131924] text-white hover:bg-[#1E293B] transition-colors">
+          <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i>
           <span class="hidden sm:inline">시트·파일 연동</span>
         </button>
       </div>
+
+      <!-- Primary View Switcher (Full-width clean pill bar on mobile row 2, centered inline on desktop) -->
+      <nav class="w-full lg:w-auto lg:order-2 grid grid-cols-3 lg:flex items-center bg-[#F4F6F9] p-1 rounded-xl shrink-0" aria-label="주요 화면 전환">
+        <button id="nav-plan" type="button" data-view="plan" class="nav-tab px-2.5 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold text-center transition-colors bg-[#FDFEFF] text-[#131924] shadow-sm">
+          주간 계획서
+        </button>
+        <button id="nav-reels" type="button" data-view="reels" class="nav-tab px-2.5 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold text-center transition-colors text-[#475467] hover:text-[#131924]">
+          릴스 미리보기
+        </button>
+        <button id="nav-blog" type="button" data-view="blog" class="nav-tab px-2.5 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold text-center transition-colors text-[#475467] hover:text-[#131924]">
+          블로그 미리보기
+        </button>
+      </nav>
     </div>
   </header>
 
