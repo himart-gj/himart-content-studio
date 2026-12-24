@@ -1,8 +1,13 @@
-# 롯데하이마트 경기광주점 · 콘텐츠 검수 스튜디오
+# 롯데하이마트 경기광주점 — Gemini × Muse 콘텐츠 협업 검수 스튜디오 V5.0
 
-Gemini ↔ Muse 교차검수 대장(주간 통합 기획 · 9:16 릴스 · 네이버 블로그 '가전도감')의 최종 수정 반영 여부를 실시간 확인하고, 미반영 항목을 원클릭으로 **수정 재푸시** 또는 **최종승인 푸시**하는 전용 스튜디오입니다.
+구글 스프레드시트 통합 대장(`1HTZxIKDzDhL9DwpupAwHI_n9eNU5_7kNTeihoD4xbgQ`) 및 Google Apps Script 웹앱 API와 실시간 직결되는 순수 프론트엔드 협업 검수 웹앱입니다. (정적 이미지·영상·스냅샷 파일을 GitHub 저장소에 직접 적재하지 않고 시트·드라이브 원본만 실시간 조회합니다.)
 
-## 초기 1회 설정 (30초)
-1. **GitHub Pages 켜기**: 본 저장소의 **`Settings > Pages`**에서 `Branch`를 **`main`**(`/ (root)`)으로 선택 후 **Save**를 누르면 `https://himart-gj.github.io/himart-content-studio/` 주소가 활성화됩니다.
-2. **시트 실시간 브릿지 연결**: 웹앱 우측 상단 **`시트·파일 연동`** → **`브릿지 코드 복사`**(또는 `apps-script-bridge.gs`)를 `script.google.com` 기존 프로젝트에 덮어쓴 뒤 **`배포 > 새 배포 > 유형: 웹 앱`**(액세스 권한: 모든 사용자)으로 배포합니다.
-3. 발급된 웹앱 URL과 관리자 PIN(기본값 `1044`)을 스튜디오 **`시트·파일 연동`** 창에 저장하면 내 기기 브라우저(`localStorage`)에만 잠금 저장되어 외부 노출 없이 실시간 조회 및 강제 푸시가 작동합니다.
+- **라이브 웹앱**: https://himart-gj.github.io/himart-content-studio/
+- **교차검수 통합 대장 (V5.0)**: https://docs.google.com/spreadsheets/d/1HTZxIKDzDhL9DwpupAwHI_n9eNU5_7kNTeihoD4xbgQ/edit
+- **05_Muse_교차검수센터 (Drive)**: https://drive.google.com/drive/folders/1iY7IVd9IwLnelBZyU8GQ8w39TDqQxbEx
+
+## Apps Script V5.0 연동 방법 (1회)
+1. 통합 대장 구글 시트 상단 메뉴 **확장 프로그램 > Apps Script**(`뮤즈검수`)를 엽니다.
+2. 웹앱 우측 상단 **[API 설정] → [Apps Script V5.0 전체 코드 복사하기]** 버튼으로 코드를 복사해 붙여넣고 저장(`Ctrl+S`)합니다.
+3. **배포 > 새 배포** (또는 기존 배포의 **배포 관리 > 수정(연필) > 새 버전**) → 유형: **웹 앱**, 다음 사용자 인증 정보로 실행: **나**, 액세스 권한이 있는 사용자: **모든 사용자**로 배포합니다.
+4. 발급된 `https://script.google.com/macros/s/.../exec` URL을 웹앱 **[API 설정]**에 붙여넣고 **[API 연결 및 동기화]**를 누르면 시트 5개 탭, 드라이브 `post_data.json` 원고·이미지, 승인/재수정 기록 및 메타광고 의뢰 Gmail 신호가 실시간 연동됩니다.
