@@ -1,9 +1,9 @@
-const CACHE_NAME = 'himart-content-studio-v6';
+const CACHE_NAME = 'himart-content-studio-v7';
 const PRECACHE_ASSETS = [
   './',
   './index.html',
-  './data.js?v=6',
-  './ui.js?v=6',
+  './data.js?v=7',
+  './ui.js?v=7',
   './icon.svg',
   './manifest.webmanifest'
 ];
@@ -26,7 +26,14 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
-  if (req.url.includes('script.google.com') || req.url.includes('googleusercontent.com') || req.url.includes('docs.google.com')) return;
+  if (
+    req.url.includes('script.google.com') ||
+    req.url.includes('googleusercontent.com') ||
+    req.url.includes('docs.google.com') ||
+    req.url.includes('live_snapshot.json')
+  ) {
+    return;
+  }
 
   event.respondWith(
     fetch(req)

@@ -29,7 +29,7 @@
       font-family: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
       letter-spacing: -0.015em;
       -webkit-font-smoothing: antialiased;
-      overflow-x: hidden;
+      overflow-x: clip;
     }
     .tabular-nums {
       font-variant-numeric: tabular-nums;
@@ -59,6 +59,8 @@
       width: 100%;
       max-width: 328px;
       aspect-ratio: 9 / 16;
+      user-select: none;
+      -webkit-user-select: none;
       border-radius: 30px;
       background: #080C14;
       border: 6px solid #131924;
@@ -90,6 +92,10 @@
       margin: 0 auto;
       box-shadow: 0 8px 24px rgba(19, 25, 36, 0.06);
     }
+
+    input, select, textarea {
+      font-size: 16px !important;
+    }
   </style>
 </head>
 <body class="min-h-screen flex flex-col">
@@ -108,17 +114,17 @@
     </div>
 
     <div class="flex items-center gap-1.5 shrink-0">
-      <button id="btn-live-refresh" type="button" title="시트 새로고침" class="tactile h-8 sm:h-9 px-2.5 sm:px-3 rounded-xl text-xs font-extrabold bg-[#FDFEFF] hover:bg-[#F4F6F9] text-[#131924] border border-[#E2E8F0] inline-flex items-center gap-1.5 transition cursor-pointer">
+      <button id="btn-live-refresh" type="button" title="시트 새로고침" class="tactile h-8 sm:h-9 px-2.5 sm:px-3 rounded-xl text-xs font-extrabold bg-[#FDFEFF] hover:bg-[#F4F6F9] text-[#131924] border border-[#E2E8F0] inline-flex items-center gap-1.5 transition-colors cursor-pointer">
         <i data-lucide="refresh-cw" class="w-3.5 h-3.5 text-[#1B64DA]"></i>
         <span class="hidden sm:inline">새로고침</span>
       </button>
 
-      <button id="btn-install-app" type="button" title="앱으로 설치" class="tactile h-8 sm:h-9 px-2.5 sm:px-3 rounded-xl text-xs font-extrabold bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1B64DA] border border-[#BFDBFE] inline-flex items-center gap-1 transition cursor-pointer">
+      <button id="btn-install-app" type="button" title="앱으로 설치" class="tactile h-8 sm:h-9 px-2.5 sm:px-3 rounded-xl text-xs font-extrabold bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1B64DA] border border-[#BFDBFE] inline-flex items-center gap-1 transition-colors cursor-pointer">
         <i data-lucide="download" class="w-3.5 h-3.5 shrink-0"></i>
         <span id="label-install-app">앱 설치</span>
       </button>
 
-      <button id="btn-open-sync" type="button" title="푸시 연동 및 설정" class="tactile h-8 sm:h-9 px-2.5 sm:px-3 rounded-xl text-xs font-extrabold bg-[#FDFEFF] hover:bg-[#F4F6F9] text-[#131924] border border-[#E2E8F0] inline-flex items-center gap-1 transition cursor-pointer">
+      <button id="btn-open-sync" type="button" title="푸시 연동 및 설정" class="tactile h-8 sm:h-9 px-2.5 sm:px-3 rounded-xl text-xs font-extrabold bg-[#FDFEFF] hover:bg-[#F4F6F9] text-[#131924] border border-[#E2E8F0] inline-flex items-center gap-1 transition-colors cursor-pointer">
         <i data-lucide="settings" class="w-3.5 h-3.5 text-[#4E5968]"></i>
         <span>푸시 설정</span>
       </button>
@@ -131,7 +137,7 @@
 
       <!-- [A] 4대 핵심 상태 요약 & 비교 모드 스위치 (클릭 한 번으로 필터 전환) -->
       <section class="grid grid-cols-2 lg:grid-cols-4 gap-2.5" aria-label="검수 상태 요약">
-        <button type="button" data-status-kpi="ACTION_NEEDED" class="kpi-card tactile rounded-2xl border p-3.5 text-left transition cursor-pointer bg-[#FDFEFF] border-[#E2E8F0]">
+        <button type="button" data-status-kpi="ACTION_NEEDED" class="kpi-card tactile rounded-2xl border p-3.5 text-left transition-colors cursor-pointer bg-[#FDFEFF] border-[#E2E8F0]">
           <div class="flex items-center justify-between">
             <span class="text-[11.5px] font-bold text-[#4E5968]">수정지시 · 확인 필요</span>
             <span class="px-1.5 py-0.5 rounded bg-[#FFF1F2] text-[#E60012] text-[10px] font-extrabold">수정요청</span>
@@ -140,7 +146,7 @@
           <div class="mt-0.5 text-[11px] font-medium text-[#64748B] truncate">수정지시 내려온 항목</div>
         </button>
 
-        <button type="button" data-status-kpi="COMPARE" class="kpi-card tactile rounded-2xl border p-3.5 text-left transition cursor-pointer bg-[#FDFEFF] border-[#E2E8F0]">
+        <button type="button" data-status-kpi="COMPARE" class="kpi-card tactile rounded-2xl border p-3.5 text-left transition-colors cursor-pointer bg-[#FDFEFF] border-[#E2E8F0]">
           <div class="flex items-center justify-between">
             <span class="text-[11.5px] font-bold text-[#4E5968] whitespace-nowrap">수정 vs 승인 비교</span>
             <span class="px-1.5 py-0.5 rounded bg-[#EFF6FF] text-[#1B64DA] text-[10px] font-extrabold whitespace-nowrap shrink-0">1:1 비교</span>
@@ -149,7 +155,7 @@
           <div class="mt-0.5 text-[11px] font-medium text-[#64748B] truncate">수정 전/후 · 승인본 동시 비교</div>
         </button>
 
-        <button type="button" data-status-kpi="APPROVED" class="kpi-card tactile rounded-2xl border p-3.5 text-left transition cursor-pointer bg-[#FDFEFF] border-[#E2E8F0]">
+        <button type="button" data-status-kpi="APPROVED" class="kpi-card tactile rounded-2xl border p-3.5 text-left transition-colors cursor-pointer bg-[#FDFEFF] border-[#E2E8F0]">
           <div class="flex items-center justify-between">
             <span class="text-[11.5px] font-bold text-[#4E5968]">승인 · 발행 완료</span>
             <span class="px-1.5 py-0.5 rounded bg-emerald-50 text-[#059669] text-[10px] font-extrabold">승인완료</span>
@@ -158,7 +164,7 @@
           <div class="mt-0.5 text-[11px] font-medium text-[#64748B] truncate">실제 승인·예약된 릴스·블로그</div>
         </button>
 
-        <button type="button" data-status-kpi="ALL" class="kpi-card tactile rounded-2xl border p-3.5 text-left transition cursor-pointer bg-[#FDFEFF] border-[#E2E8F0]">
+        <button type="button" data-status-kpi="ALL" class="kpi-card tactile rounded-2xl border p-3.5 text-left transition-colors cursor-pointer bg-[#FDFEFF] border-[#E2E8F0]">
           <div class="flex items-center justify-between">
             <span class="text-[11.5px] font-bold text-[#4E5968]">전체 실제 내역</span>
             <span class="px-1.5 py-0.5 rounded bg-[#F1F5F9] text-[#334155] text-[10px] font-extrabold">실데이터</span>
@@ -172,10 +178,10 @@
       <section class="rounded-[20px] border border-[#E2E8F0] bg-[#FDFEFF] p-3.5 sm:p-4 shadow-[0_2px_10px_rgba(19,25,36,0.02)] space-y-3">
         <div class="flex items-center justify-between gap-2 flex-wrap">
           <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar" id="channel-tab-bar">
-            <button type="button" data-ch-tab="ALL" class="ch-tab px-3.5 py-1.5 rounded-xl text-xs font-extrabold border whitespace-nowrap cursor-pointer transition bg-[#131924] text-white border-[#131924]">전체</button>
-            <button type="button" data-ch-tab="reels" class="ch-tab px-3.5 py-1.5 rounded-xl text-xs font-extrabold border whitespace-nowrap cursor-pointer transition bg-[#F8FAFC] text-[#4E5968] border-[#E2E8F0] hover:bg-[#F1F5F9]">릴스 (인스타 · 페북 미리보기)</button>
-            <button type="button" data-ch-tab="blog" class="ch-tab px-3.5 py-1.5 rounded-xl text-xs font-extrabold border whitespace-nowrap cursor-pointer transition bg-[#F8FAFC] text-[#4E5968] border-[#E2E8F0] hover:bg-[#F1F5F9]">블로그 (스마트에디터 미리보기)</button>
-            <button type="button" data-ch-tab="schedule" class="ch-tab px-3.5 py-1.5 rounded-xl text-xs font-extrabold border whitespace-nowrap cursor-pointer transition bg-[#F8FAFC] text-[#4E5968] border-[#E2E8F0] hover:bg-[#F1F5F9]">주간 계획 · 편성표</button>
+            <button type="button" data-ch-tab="ALL" class="ch-tab px-3.5 py-1.5 rounded-xl text-xs font-extrabold border whitespace-nowrap cursor-pointer transition-colors bg-[#131924] text-white border-[#131924]">전체</button>
+            <button type="button" data-ch-tab="reels" class="ch-tab px-3.5 py-1.5 rounded-xl text-xs font-extrabold border whitespace-nowrap cursor-pointer transition-colors bg-[#F8FAFC] text-[#4E5968] border-[#E2E8F0] hover:bg-[#F1F5F9]">릴스 (인스타 · 페북 미리보기)</button>
+            <button type="button" data-ch-tab="blog" class="ch-tab px-3.5 py-1.5 rounded-xl text-xs font-extrabold border whitespace-nowrap cursor-pointer transition-colors bg-[#F8FAFC] text-[#4E5968] border-[#E2E8F0] hover:bg-[#F1F5F9]">블로그 (스마트에디터 미리보기)</button>
+            <button type="button" data-ch-tab="schedule" class="ch-tab px-3.5 py-1.5 rounded-xl text-xs font-extrabold border whitespace-nowrap cursor-pointer transition-colors bg-[#F8FAFC] text-[#4E5968] border-[#E2E8F0] hover:bg-[#F1F5F9]">주간 계획 · 편성표</button>
           </div>
 
           <div class="flex items-center gap-1.5 shrink-0">
@@ -230,7 +236,7 @@
       </div>
 
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-        <label for="local-mp4-input" class="tactile p-4 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] hover:bg-[#EFF6FF] hover:border-[#BFDBFE] cursor-pointer flex items-center gap-3 transition">
+        <label for="local-mp4-input" class="tactile p-4 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] hover:bg-[#EFF6FF] hover:border-[#BFDBFE] cursor-pointer flex items-center gap-3 transition-colors">
           <div class="w-10 h-10 rounded-xl bg-[#EFF6FF] text-[#1B64DA] flex items-center justify-center shrink-0">
             <i data-lucide="film" class="w-5 h-5"></i>
           </div>
@@ -241,7 +247,7 @@
           <input id="local-mp4-input" type="file" accept="video/mp4,video/webm,video/quicktime" class="hidden">
         </label>
 
-        <label for="import-json-file" class="tactile p-4 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] hover:bg-[#EFF6FF] hover:border-[#BFDBFE] cursor-pointer flex items-center gap-3 transition">
+        <label for="import-json-file" class="tactile p-4 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] hover:bg-[#EFF6FF] hover:border-[#BFDBFE] cursor-pointer flex items-center gap-3 transition-colors">
           <div class="w-10 h-10 rounded-xl bg-emerald-50 text-[#059669] flex items-center justify-center shrink-0">
             <i data-lucide="file-text" class="w-5 h-5"></i>
           </div>
@@ -360,11 +366,11 @@
   </div>
 
   <!-- 토스트 알림 -->
-  <div id="app-toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 bg-[#131924] text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-lg transition-all duration-200 toast-hidden whitespace-nowrap">
+  <div id="app-toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 bg-[#131924] text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-lg transition-opacity duration-200 toast-hidden whitespace-nowrap">
     완료되었습니다.
   </div>
 
-  <script src="./data.js?v=6"></script>
-  <script src="./ui.js?v=6"></script>
+  <script src="./data.js?v=7"></script>
+  <script src="./ui.js?v=7"></script>
 </body>
 </html>

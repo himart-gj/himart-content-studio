@@ -225,7 +225,7 @@ async function preloadStagingBundles() {
   ];
   await Promise.all(candidates.map(async (c) => {
     try {
-      const r = await fetch(`${c.url}?v=6`);
+      const r = await fetch(`${c.url}?v=7`);
       if (r.ok) {
         appState.stagingBundles[c.id] = await r.json();
       }
@@ -645,7 +645,7 @@ function buildInstagramReelsPhoneHtml(opts) {
       mediaInnerHtml = `
         <div id="${uid}_poster_wrap" class="w-full h-full relative cursor-pointer group" data-play-drive="${escapeHtml(driveId)}" data-target-wrap="${uid}_poster_wrap">
           <img src="${escapeHtml(coverUrl)}" referrerpolicy="no-referrer" alt="릴스 커버" class="w-full h-full object-cover">
-          <div class="absolute inset-0 flex items-center justify-center bg-black/20 group-hover:bg-black/35 transition">
+          <div class="absolute inset-0 flex items-center justify-center bg-black/20 group-hover:bg-black/35 transition-colors">
             <div class="w-12 h-12 rounded-full bg-white/92 text-[#131924] flex items-center justify-center shadow-lg">
               <i data-lucide="play" class="w-5 h-5 fill-[#131924] ml-0.5"></i>
             </div>
@@ -669,7 +669,7 @@ function buildInstagramReelsPhoneHtml(opts) {
   }
 
   return `
-    <div class="ig-phone-shell ${compact ? 'compact' : ''} select-none" data-ig-shell="${uid}">
+    <div data-ig-shell="${uid}" class="ig-phone-shell ${compact ? 'compact' : ''}">
       ${mediaInnerHtml}
 
       <div class="ig-top-gradient absolute inset-x-0 top-0 px-3.5 pt-3 pb-5 flex items-center justify-between text-white pointer-events-none z-10">
@@ -889,16 +889,16 @@ function renderApp() {
     const key = btn.getAttribute('data-status-kpi');
     const active = appState.channelTab !== 'schedule' && appState.statusTab === key;
     btn.className = active
-      ? 'kpi-card tactile rounded-2xl border p-3.5 text-left transition cursor-pointer border-[#1B64DA] bg-[#EFF6FF]/80 ring-1 ring-[#1B64DA]/25'
-      : 'kpi-card tactile rounded-2xl border p-3.5 text-left transition cursor-pointer bg-[#FDFEFF] border-[#E2E8F0] hover:border-[#CBD5E1] shadow-[0_2px_8px_rgba(19,25,36,0.02)]';
+      ? 'kpi-card tactile rounded-2xl border p-3.5 text-left transition-colors cursor-pointer border-[#1B64DA] bg-[#EFF6FF]/80 ring-1 ring-[#1B64DA]/25'
+      : 'kpi-card tactile rounded-2xl border p-3.5 text-left transition-colors cursor-pointer bg-[#FDFEFF] border-[#E2E8F0] hover:border-[#CBD5E1] shadow-[0_2px_8px_rgba(19,25,36,0.02)]';
   });
 
   document.querySelectorAll('[data-ch-tab]').forEach(btn => {
     const key = btn.getAttribute('data-ch-tab');
     const active = appState.channelTab === key;
     btn.className = active
-      ? 'ch-tab px-3.5 py-1.5 rounded-xl text-xs font-extrabold border whitespace-nowrap cursor-pointer transition bg-[#131924] text-white border-[#131924]'
-      : 'ch-tab px-3.5 py-1.5 rounded-xl text-xs font-extrabold border whitespace-nowrap cursor-pointer transition bg-[#F8FAFC] text-[#4E5968] border-[#E2E8F0] hover:bg-[#F1F5F9]';
+      ? 'ch-tab px-3.5 py-1.5 rounded-xl text-xs font-extrabold border whitespace-nowrap cursor-pointer transition-colors bg-[#131924] text-white border-[#131924]'
+      : 'ch-tab px-3.5 py-1.5 rounded-xl text-xs font-extrabold border whitespace-nowrap cursor-pointer transition-colors bg-[#F8FAFC] text-[#4E5968] border-[#E2E8F0] hover:bg-[#F1F5F9]';
   });
 
   const titleEl = document.getElementById('current-list-title');
@@ -1092,13 +1092,13 @@ function renderSideBySideComparisonBoard() {
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
         <div>
           <label class="block text-[11.5px] font-extrabold text-[#E60012] mb-1">왼쪽 · 수정지시 내려온 항목 선택 (릴스 v1 / 블로그 v2 등)</label>
-          <select id="select-compare-left" class="w-full h-10 px-3 rounded-xl border border-[#FECDD3] bg-[#FFF1F2]/40 text-xs font-bold text-[#131924] focus:outline-none">
+          <select id="select-compare-left" class="w-full h-11 sm:h-10 px-3 rounded-xl border border-[#FECDD3] bg-[#FFF1F2]/40 text-base sm:text-xs font-bold text-[#131924] focus:outline-none">
             ${leftOptionsHtml}
           </select>
         </div>
         <div>
           <label class="block text-[11.5px] font-extrabold text-[#059669] mb-1">오른쪽 · 수정반영 최종승인본 또는 기승인 항목 선택</label>
-          <select id="select-compare-right" class="w-full h-10 px-3 rounded-xl border border-emerald-200 bg-emerald-50/40 text-xs font-bold text-[#131924] focus:outline-none">
+          <select id="select-compare-right" class="w-full h-11 sm:h-10 px-3 rounded-xl border border-emerald-200 bg-emerald-50/40 text-base sm:text-xs font-bold text-[#131924] focus:outline-none">
             ${rightOptionsHtml}
           </select>
         </div>
@@ -1149,7 +1149,7 @@ function renderCrosslockScheduleList() {
   listEl.innerHTML = `
     <div class="rounded-[20px] border border-[#E2E8F0] bg-[#FDFEFF] overflow-hidden shadow-[0_2px_10px_rgba(19,25,36,0.02)] divide-y divide-[#E2E8F0]">
       ${appState.crosslock.map(row => `
-        <div class="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 hover:bg-[#F8FAFC] transition">
+        <div class="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 hover:bg-[#F8FAFC] transition-colors">
           <div class="space-y-1 min-w-0">
             <div class="flex items-center gap-2 flex-wrap text-xs">
               <span class="px-2 py-0.5 rounded-md bg-[#131924] text-white font-extrabold tabular-nums">${escapeHtml(row.date)} (${escapeHtml(row.day)})</span>
@@ -1230,20 +1230,20 @@ function renderInspectionItemList() {
     const newRev = hasReworkPair ? it.bundle.revisions[it.bundle.revisions.length - 1] : null;
 
     const actionButtons = `
-      <button type="button" data-open-detail="${escapeHtml(key)}" class="tactile h-9 px-3.5 rounded-xl bg-[#131924] hover:bg-[#1E293B] text-white text-xs font-extrabold cursor-pointer transition inline-flex items-center gap-1.5">
+      <button type="button" data-open-detail="${escapeHtml(key)}" class="tactile h-9 px-3.5 rounded-xl bg-[#131924] hover:bg-[#1E293B] text-white text-xs font-extrabold cursor-pointer transition-colors inline-flex items-center gap-1.5">
         <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>${previewBtnLabel}
       </button>
       ${hasReworkPair ? `
-        <button type="button" data-open-compare="${escapeHtml(key)}" class="tactile h-9 px-3 rounded-xl bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1B64DA] border border-[#BFDBFE] text-xs font-extrabold cursor-pointer transition">
+        <button type="button" data-open-compare="${escapeHtml(key)}" class="tactile h-9 px-3 rounded-xl bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1B64DA] border border-[#BFDBFE] text-xs font-extrabold cursor-pointer transition-colors">
           1:1 전/후 비교
         </button>
       ` : `
-        <button type="button" data-open-compare-right="${escapeHtml(key)}" class="tactile h-9 px-3 rounded-xl bg-[#F1F5F9] hover:bg-[#E2E8F0] text-[#334155] text-xs font-extrabold cursor-pointer transition">
+        <button type="button" data-open-compare-right="${escapeHtml(key)}" class="tactile h-9 px-3 rounded-xl bg-[#F1F5F9] hover:bg-[#E2E8F0] text-[#334155] text-xs font-extrabold cursor-pointer transition-colors">
           수정지시본과 비교
         </button>
       `}
       ${bucket !== 'APPROVED' ? `
-        <button type="button" data-quick-push="repush" data-tab="${escapeHtml(it.tabKey)}" data-id="${escapeHtml(it.itemId)}" class="tactile h-9 px-3 rounded-xl bg-[#FFF1F2] hover:bg-[#FFE4E6] text-[#E60012] border border-[#FECDD3] text-xs font-extrabold cursor-pointer transition">
+        <button type="button" data-quick-push="repush" data-tab="${escapeHtml(it.tabKey)}" data-id="${escapeHtml(it.itemId)}" class="tactile h-9 px-3 rounded-xl bg-[#FFF1F2] hover:bg-[#FFE4E6] text-[#E60012] border border-[#FECDD3] text-xs font-extrabold cursor-pointer transition-colors">
           수정 재푸시
         </button>
       ` : ''}
@@ -1766,6 +1766,6 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-    navigator.serviceWorker.register('./sw.js?v=6').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=7').catch(() => {});
   }
 });
