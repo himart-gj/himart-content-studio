@@ -1,9 +1,8 @@
-// 롯데하이마트 경기광주점 · 콘텐츠 검수 & 메타광고 통합 스튜디오 V6.1 Turbo (초고속 시트·구글 CDN 직결 + 버전 격리 캐시)
-const GAS_BRIDGE_SOURCE = String.raw`// ============================================================================
-// 롯데하이마트 경기광주점 Gemini ↔ Muse 교차검수 통합 브릿지 & 초고속 미디어 스트리밍 API (Apps Script V6.1 Turbo)
-// ★ [속도 5배 개선] 1) status 조회 시 드라이브 16중 루프 제거 (0.4초 즉시 응답)
-//                  2) post_pair_json 단일 왕복 + CacheService 버전 키(항목ID+버전+수정시각) 캐싱 (새 작업 절대 안 섞임!)
-//                  3) 스테이징 폴더/이미지/영상 자동 링크보기(ANYONE_WITH_LINK VIEW) 전환으로 Base64 지연 없이 구글 CDN 직결!
+// ============================================================================
+// 롯데하이마트 경기광주점 Gemini ↔ Muse 교차검수 통합 브릿지 & 초고속 멀티소재 스트리밍 API (Apps Script V6.2)
+// ★ [메타광고 멀티세트 완벽 지원] 릴스 단독 / 이미지(4:5·1:1) / 캐러셀(카드뉴스 N장) / 복합 패키지(릴스+캐러셀+단일이미지)
+//   - meta_pair_bundle 단일 호출로 최초본·최종본 폴더(하위 세트 폴더 포함) + ad_meta.json 자동 매핑 및 버전 격리 캐시!
+// ★ [속도 5배 개선] status 시트 0.4초 즉시 응답 + post_pair_json 단일 왕복 + 구글 CDN 병렬 직결 + 새 작업 혼선 0% 격리
 // ============================================================================
 
 var SPREADSHEET_ID = "1HTZxIKDzDhL9DwpupAwHI_n9eNU5_7kNTeihoD4xbgQ";
@@ -28,10 +27,10 @@ function authorizeDriveAndMail() {
   ensureAnyoneWithLinkView_(DriveApp.getFolderById(REELS_STAGING_ROOT_ID));
   ensureAnyoneWithLinkView_(DriveApp.getFolderById(BLOG_STAGING_ROOT_ID));
   ensureAnyoneWithLinkView_(DriveApp.getFolderById(META_STAGING_ROOT_ID));
-  Logger.log("V6.1 Turbo 권한 및 고속 CDN 승인 완료! Drive=" + rootName + " / Sheet=" + ssName + " / Fetch=" + ping + " / User=" + email);
+  Logger.log("V6.2 권한 및 고속 멀티세트 CDN 승인 완료! Drive=" + rootName + " / Sheet=" + ssName + " / Fetch=" + ping + " / User=" + email);
 }
 
-// V5.0/V6.1 탭별 1-based 컬럼 인덱스 매핑
+// V5.0/V6.2 탭별 1-based 컬럼 인덱스 매핑
 var SHEET_CONFIGS = [
   {
     key: "plan",
@@ -114,12 +113,12 @@ function ensureAnyoneWithLinkView_(fileOrFolder) {
 function checkDriveAccess_() {
   try {
     var cache = CacheService.getScriptCache();
-    var cachedFlag = cache.get("V61_DRIVE_AUTH_OK");
+    var cachedFlag = cache.get("V62_DRIVE_AUTH_OK");
     if (cachedFlag === "1") {
       return { authorized: true, error: "" };
     }
     DriveApp.getFolderById(BLOG_STAGING_ROOT_ID).getName();
-    cache.put("V61_DRIVE_AUTH_OK", "1", 600);
+    cache.put("V62_DRIVE_AUTH_OK", "1", 600);
     return { authorized: true, error: "" };
   } catch (err) {
     return { authorized: false, error: String(err) };
@@ -252,7 +251,7 @@ function serveDriveImageBase64_(fileIdOrUrl, maxWidth) {
   }
 }
 
-// 릴스 영상 고속 직접 스트리밍 URL 우선 개통(fast_only=1 지원) + 필요 시 Base64 폴백
+// 릴스·메타광고 영상 고속 직접 스트리밍 URL 우선 개통(fast_only=1 지원) + 필요 시 Base64 폴백
 function serveDriveVideoBase64_(fileOrFolderId, dateHint, versionLabel, fastOnly) {
   var id = extractDriveId_(fileOrFolderId);
   try {
@@ -276,7 +275,8 @@ function serveDriveVideoBase64_(fileOrFolderId, dateHint, versionLabel, fastOnly
       }
     }
     if (!videoFile && dateHint) {
-      var autoFolder = findStagingSubfolder_(REELS_STAGING_ROOT_ID, dateHint, versionLabel);
+      var autoFolder = findStagingSubfolder_(REELS_STAGING_ROOT_ID, dateHint, versionLabel)
+                    || findStagingSubfolder_(META_STAGING_ROOT_ID, dateHint, versionLabel);
       if (autoFolder) {
         ensureAnyoneWithLinkView_(autoFolder);
         var afs = autoFolder.getFiles();
@@ -329,6 +329,301 @@ function serveDriveVideoBase64_(fileOrFolderId, dateHint, versionLabel, fastOnly
     }
     return { ok: false, error: String(err) };
   }
+}
+
+// ============================================================================
+// ★ [신규 V6.2] 메타광고 멀티소재 세트 번들러 (릴스 단독 / 이미지 4:5·1:1 / 캐러셀 N장 / 복합 패키지 모두 자동 조립!)
+// - 폴더 직속 파일은 물론 하위 세트 폴더(01_릴스, 02_캐러셀, 03_단일이미지 등)까지 1단계 자동 스캔
+// - *_ad_meta.json(또는 meta.json)이 있으면 creatives 배열과 파일명 1:1 정밀 매칭, 없어도 파일명 패턴으로 완벽 자동 그룹핑!
+// ============================================================================
+function collectMetaFolderInventory_(folder) {
+  ensureAnyoneWithLinkView_(folder);
+  var allFiles = [];
+  var jsonMetaObj = null;
+
+  function scanOneFolder_(fld, groupPrefix) {
+    ensureAnyoneWithLinkView_(fld);
+    var it = fld.getFiles();
+    while (it.hasNext()) {
+      var f = it.next();
+      var nm = String(f.getName() || "");
+      var mt = String(f.getMimeType() || "");
+      if (/\.bin$/i.test(nm)) continue; // 분할 청크 제외
+      if ((mt.indexOf("json") !== -1 || /\.json$/i.test(nm)) && !jsonMetaObj) {
+        try {
+          var parsed = JSON.parse(f.getBlob().getDataAsString("UTF-8"));
+          if (parsed && (Array.isArray(parsed.creatives) || parsed.item_id || parsed.ad_type)) {
+            jsonMetaObj = parsed;
+          }
+        } catch (je) {}
+        continue;
+      }
+      var isVid = mt.indexOf("video/") === 0 || /\.(mp4|mov|webm)$/i.test(nm);
+      var isImg = mt.indexOf("image/") === 0 || /\.(png|jpe?g|webp)$/i.test(nm);
+      if (!isVid && !isImg) continue;
+
+      if (isVid) ensureAnyoneWithLinkView_(f);
+      var fid = f.getId();
+      var updatedMs = f.getLastUpdated() ? f.getLastUpdated().getTime() : 0;
+      allFiles.push({
+        id: fid,
+        name: nm,
+        groupHint: groupPrefix || "",
+        isVideo: isVid,
+        isImage: isImg,
+        size: f.getSize ? f.getSize() : 0,
+        updatedMs: updatedMs,
+        viewUrl: "https://drive.google.com/file/d/" + fid + "/view",
+        directUrl: isVid ? ("https://drive.usercontent.google.com/download?id=" + fid + "&export=download&confirm=t&v=" + updatedMs) : "",
+        aspectHint: (/1x1|1080x1080|square/i.test(nm) ? "1:1" : (/9x16|1080x1920|cover|reel/i.test(nm) ? "9:16" : "4:5"))
+      });
+    }
+  }
+
+  scanOneFolder_(folder, "");
+  try {
+    if (typeof folder.getFolders === "function") {
+      var subIt = folder.getFolders();
+      var subList = [];
+      while (subIt.hasNext()) {
+        subList.push(subIt.next());
+      }
+      subList.sort(function(a, b) { return String(a.getName()).localeCompare(String(b.getName())); });
+      for (var s = 0; s < subList.length; s++) {
+        var sfName = String(subList[s].getName() || "");
+        if (sfName.indexOf("삭제") !== -1 || sfName.indexOf("trash") !== -1) continue;
+        scanOneFolder_(subList[s], sfName);
+      }
+    }
+  } catch (se) {}
+
+  allFiles.sort(function(a, b) {
+    var ka = (a.groupHint ? a.groupHint + "/" : "") + a.name;
+    var kb = (b.groupHint ? b.groupHint + "/" : "") + b.name;
+    return ka.localeCompare(kb);
+  });
+
+  return { files: allFiles, metaJson: jsonMetaObj };
+}
+
+function buildMetaCreativeDescriptor_(idx, rawMetaCreative, matchedFiles) {
+  var videos = [];
+  var images = [];
+  for (var i = 0; i < matchedFiles.length; i++) {
+    if (matchedFiles[i].isVideo) videos.push(matchedFiles[i]);
+    else if (matchedFiles[i].isImage) images.push(matchedFiles[i]);
+  }
+  var fmtStr = String((rawMetaCreative && (rawMetaCreative.format || rawMetaCreative.type || rawMetaCreative.title)) || "");
+  var kind = "image";
+  if (videos.length > 0 || /릴스|reel|video|영상/i.test(fmtStr)) {
+    kind = "reels";
+  } else if (images.length >= 3 || /캐러셀|카드|carousel|슬라이드/i.test(fmtStr) || images.some(function(im) { return /carousel|card|slide/i.test(im.name); })) {
+    // 단, 4:5와 1:1 2장만 있는 단일 이미지 비율 세트는 image로 유지
+    var allRatioVariants = images.length === 2 && images.some(function(x) { return /4x5/i.test(x.name); }) && images.some(function(x) { return /1x1/i.test(x.name); });
+    kind = allRatioVariants ? "image" : (images.length >= 2 && (/캐러셀|카드|carousel|slide/i.test(fmtStr) || images.some(function(im) { return /carousel|card|slide/i.test(im.name); })) ? "carousel" : (images.length >= 3 ? "carousel" : "image"));
+  }
+
+  var label = fmtStr || (kind === "reels" ? "릴스 영상 소재 (9:16)" : (kind === "carousel" ? ("캐러셀 카드 세트 (" + images.length + "장)") : ("피드 이미지 소재 (" + images.length + "종)")));
+  return {
+    creativeNo: (rawMetaCreative && rawMetaCreative.creative_no) || idx,
+    kind: kind,
+    label: label,
+    targetSet: (rawMetaCreative && (rawMetaCreative.target_set || rawMetaCreative.ad_set || "")) || "",
+    primaryText: (rawMetaCreative && (rawMetaCreative.primary_text || rawMetaCreative.body || "")) || "",
+    headline: (rawMetaCreative && (rawMetaCreative.headline || rawMetaCreative.title || "")) || "",
+    description: (rawMetaCreative && rawMetaCreative.description) || "",
+    cta: (rawMetaCreative && (rawMetaCreative.cta || "자세히 알아보기")) || "랜딩 상담 예약",
+    video: videos[0] || null,
+    cover: (kind === "reels" ? (images[0] || null) : null),
+    slides: (kind === "carousel" ? images : []),
+    images: (kind === "image" ? images : [])
+  };
+}
+
+function serveDriveMetaVersionBundle_(folderOrFileId, fallbackMediaId, dateHint, versionLabel) {
+  var id = extractDriveId_(folderOrFileId);
+  var mediaId = extractDriveId_(fallbackMediaId);
+  try {
+    var targetFolder = null;
+    if (id) {
+      try {
+        var f = DriveApp.getFileById(id);
+        if (String(f.getMimeType() || "") === "application/vnd.google-apps.folder") {
+          targetFolder = DriveApp.getFolderById(id);
+        } else {
+          var parents = f.getParents();
+          if (parents.hasNext()) targetFolder = parents.next();
+        }
+      } catch (e1) {
+        if (isDriveAuthError_(e1)) throw e1;
+        try { targetFolder = DriveApp.getFolderById(id); } catch (e1b) {}
+      }
+    }
+    if (!targetFolder && mediaId) {
+      try {
+        var mf = DriveApp.getFileById(mediaId);
+        var mp = mf.getParents();
+        if (mp.hasNext()) targetFolder = mp.next();
+      } catch (e2) {
+        if (isDriveAuthError_(e2)) throw e2;
+      }
+    }
+    if (!targetFolder && dateHint) {
+      targetFolder = findStagingSubfolder_(META_STAGING_ROOT_ID, dateHint, versionLabel);
+    }
+    if (!targetFolder) {
+      return { ok: false, error: "META_FOLDER_NOT_FOUND" };
+    }
+
+    var inv = collectMetaFolderInventory_(targetFolder);
+    var files = inv.files;
+    var metaJson = inv.metaJson;
+    if (files.length === 0 && !metaJson) {
+      return { ok: false, error: "META_ASSETS_EMPTY" };
+    }
+
+    var byName = {};
+    for (var i = 0; i < files.length; i++) {
+      byName[files[i].name] = files[i];
+      byName[files[i].name.toLowerCase()] = files[i];
+    }
+
+    var creatives = [];
+    var usedIds = {};
+
+    // 1순위: ad_meta.json 내 creatives 매니페스트 정밀 매핑
+    if (metaJson && Array.isArray(metaJson.creatives) && metaJson.creatives.length > 0) {
+      for (var c = 0; c < metaJson.creatives.length; c++) {
+        var mc = metaJson.creatives[c];
+        var fNames = Array.isArray(mc.files) ? mc.files : [];
+        var matched = [];
+        for (var fn = 0; fn < fNames.length; fn++) {
+          var base = String(fNames[fn] || "").split("/").pop();
+          var hit = byName[base] || byName[base.toLowerCase()];
+          if (hit) {
+            matched.push(hit);
+            usedIds[hit.id] = true;
+          }
+        }
+        if (matched.length > 0) {
+          creatives.push(buildMetaCreativeDescriptor_(c + 1, mc, matched));
+        }
+      }
+    }
+
+    // 2순위: 매니페스트가 없거나 매니페스트에 적히지 않은 나머지 파일 자동 그룹핑 (릴스 / 캐러셀 / 단일 이미지 세트)
+    var remaining = [];
+    for (var r = 0; r < files.length; r++) {
+      if (!usedIds[files[r].id]) remaining.push(files[r]);
+    }
+
+    if (remaining.length > 0) {
+      // 하위 폴더(groupHint) 또는 파일명 세트 번호(_01_, _02_, _03_) 또는 유형(reels / carousel / single)별 스마트 분류
+      var reelGroup = [];
+      var carouselBuckets = {};
+      var imageBuckets = {};
+
+      for (var k = 0; k < remaining.length; k++) {
+        var rf = remaining[k];
+        var lower = (rf.groupHint + "/" + rf.name).toLowerCase();
+        if (rf.isVideo || (/reel|cover/.test(lower) && !/carousel|card|slide/.test(lower))) {
+          reelGroup.push(rf);
+        } else if (/carousel|card|slide|캐러셀|카드/.test(lower)) {
+          var cKey = rf.groupHint || (lower.match(/(?:^|_)(\d{2})_(?:carousel|card|slide)/) ? RegExp.$1 : "carousel_main");
+          if (!carouselBuckets[cKey]) carouselBuckets[cKey] = [];
+          carouselBuckets[cKey].push(rf);
+        } else {
+          var iKey = rf.groupHint || (lower.match(/(?:^|_)(\d{2})_/) ? ("set_" + RegExp.$1) : "image_main");
+          if (!imageBuckets[iKey]) imageBuckets[iKey] = [];
+          imageBuckets[iKey].push(rf);
+        }
+      }
+
+      if (reelGroup.length > 0) {
+        creatives.push(buildMetaCreativeDescriptor_(creatives.length + 1, { format: "릴스 영상 소재 (9:16 UHD)" }, reelGroup));
+      }
+      var cKeys = Object.keys(carouselBuckets).sort();
+      for (var ck = 0; ck < cKeys.length; ck++) {
+        var cArr = carouselBuckets[cKeys[ck]];
+        creatives.push(buildMetaCreativeDescriptor_(creatives.length + 1, { format: "캐러셀 카드 세트 (" + cArr.length + "장)" }, cArr));
+      }
+      var iKeys = Object.keys(imageBuckets).sort();
+      for (var ik = 0; ik < iKeys.length; ik++) {
+        var iArr = imageBuckets[iKeys[ik]];
+        // 이미지 버킷 안에 3장 이상 연속 번호 파일이 들어있고 4x5/1x1 쌍이 아니면 캐러셀로 자동 승격
+        var is45and11 = iArr.length === 2 && iArr.some(function(x) { return /4x5/i.test(x.name); }) && iArr.some(function(x) { return /1x1/i.test(x.name); });
+        var fmtLabel = (!is45and11 && iArr.length >= 3)
+          ? ("캐러셀 카드 세트 (" + iArr.length + "장)")
+          : ("피드 이미지 소재 (" + iArr.map(function(x) { return x.aspectHint; }).join(" · ") + ")");
+        creatives.push(buildMetaCreativeDescriptor_(creatives.length + 1, { format: fmtLabel }, iArr));
+      }
+    }
+
+    return {
+      ok: true,
+      folderId: targetFolder.getId(),
+      folderUrl: "https://drive.google.com/drive/folders/" + targetFolder.getId(),
+      totalFiles: files.length,
+      promoPeriod: (metaJson && metaJson.promo_period) || null,
+      bgmInfo: (metaJson && metaJson.bgm) || null,
+      reworkNotes: (metaJson && metaJson.rework_applied_from_muse_v1) || [],
+      creatives: creatives
+    };
+  } catch (err) {
+    if (isDriveAuthError_(err)) {
+      return { ok: false, error: "DRIVE_AUTH_REQUIRED", message: "Apps Script 편집기 상단에서 [▷ 실행]을 1회 눌러 드라이브 권한을 허용해 주세요.", detail: String(err) };
+    }
+    return { ok: false, error: String(err) };
+  }
+}
+
+function serveDriveMetaPairBundle_(params) {
+  var itemId = String(params.itemId || "").trim();
+  var rev = String(params.rev || "1").trim();
+  var updatedAt = String(params.updatedAt || "").trim();
+  var initFolder = extractDriveId_(params.initFolder || "");
+  var initMedia = extractDriveId_(params.initMedia || "");
+  var finalFolder = extractDriveId_(params.finalFolder || "");
+  var finalMedia = extractDriveId_(params.finalMedia || "");
+  var dateHint = String(params.date || "").trim();
+  var hasFinal = Boolean(finalFolder || finalMedia || parseInt(rev, 10) > 1);
+
+  var cacheKey = "V62_META_" + [itemId, rev, updatedAt, initFolder || initMedia, finalFolder || finalMedia].join("|").slice(0, 220);
+  var cache = CacheService.getScriptCache();
+  var hit = cache.get(cacheKey);
+  if (hit) {
+    try {
+      var cachedObj = JSON.parse(hit);
+      cachedObj.cached = true;
+      return cachedObj;
+    } catch (e) {}
+  }
+
+  var initRes = serveDriveMetaVersionBundle_(initFolder, initMedia, dateHint, "최초본");
+  if (!initRes.ok && initRes.error === "DRIVE_AUTH_REQUIRED") return initRes;
+
+  var finalRes = hasFinal
+    ? serveDriveMetaVersionBundle_(finalFolder, finalMedia, dateHint, "최종본")
+    : { ok: false };
+  if (!finalRes.ok && finalRes.error === "DRIVE_AUTH_REQUIRED") return finalRes;
+
+  var out = {
+    ok: Boolean(initRes.ok || finalRes.ok),
+    cached: false,
+    versionKey: cacheKey,
+    initial: initRes.ok ? initRes : null,
+    final: finalRes.ok ? finalRes : null
+  };
+
+  if (out.ok) {
+    try {
+      var serialized = JSON.stringify(out);
+      if (serialized.length < 95000) {
+        cache.put(cacheKey, serialized, 21600);
+      }
+    } catch (ce) {}
+  }
+  return out;
 }
 
 // 드라이브 폴더 내 draft_preview.md + 이미지들로 post_data 자동 복원 (post_data.json 누락 대비)
@@ -432,7 +727,6 @@ function serveDrivePostJson_(fileOrFolderId, optionalFolderId, dateHint, version
       parentFolder = findStagingSubfolder_(BLOG_STAGING_ROOT_ID, dateHint, versionLabel);
     }
     if (parentFolder) {
-      // 폴더에 링크 보기 권한을 부여하면 하위 이미지 7장 모두 구글 CDN 썸네일로 0.3초 병렬 직결 로딩됨!
       ensureAnyoneWithLinkView_(parentFolder);
     }
     if (!targetFile && parentFolder) {
@@ -456,7 +750,6 @@ function serveDrivePostJson_(fileOrFolderId, optionalFolderId, dateHint, version
       for (var bi = 0; bi < parsed.blocks.length; bi++) {
         var blk = parsed.blocks[bi];
         if (!blk || blk.type !== "image") continue;
-        // 큰 inline_src가 들어있지 않은 일반 블록은 drive_id를 확실히 매핑
         var existingDid = extractDriveId_(blk.drive_id || blk.url || blk.view_url || "");
         if (existingDid) {
           blk.drive_id = existingDid;
@@ -488,8 +781,6 @@ function serveDrivePostJson_(fileOrFolderId, optionalFolderId, dateHint, version
   }
 }
 
-// ★ [신규 초고속 API] 최초본 + 최종본 블로그 원고를 단 1번의 호출로 동시 로드 + 버전별 CacheService 격리 캐싱
-// 캐시 키에 itemId + rev(버전) + updatedAt(수정시각) + 파일ID가 모두 들어가므로 새 작업/수정본과 절대 섞이지 않습니다!
 function serveDrivePostPairJson_(params) {
   var itemId = String(params.itemId || "").trim();
   var rev = String(params.rev || "1").trim();
@@ -501,7 +792,7 @@ function serveDrivePostPairJson_(params) {
   var dateHint = String(params.date || "").trim();
   var hasFinal = Boolean(finalId || finalFolder || parseInt(rev, 10) > 1);
 
-  var cacheKey = "V61_PAIR_" + [itemId, rev, updatedAt, initId || initFolder, finalId || finalFolder].join("|").slice(0, 220);
+  var cacheKey = "V62_PAIR_" + [itemId, rev, updatedAt, initId || initFolder, finalId || finalFolder].join("|").slice(0, 220);
   var cache = CacheService.getScriptCache();
   var hit = cache.get(cacheKey);
   if (hit) {
@@ -539,7 +830,7 @@ function serveDrivePostPairJson_(params) {
     try {
       var serialized = JSON.stringify(out);
       if (serialized.length < 95000) {
-        cache.put(cacheKey, serialized, 21600); // 6시간 캐시 (단, rev나 updatedAt이 바뀌면 즉시 새 키로 조회됨!)
+        cache.put(cacheKey, serialized, 21600);
       }
     } catch (ce) {}
   }
@@ -556,6 +847,9 @@ function doGet(e) {
   var action = String(params.action || "status").trim();
   if (action === "status") {
     return jsonResponse_(readAllInspectionData_());
+  }
+  if (action === "meta_pair_bundle") {
+    return jsonResponse_(serveDriveMetaPairBundle_(params));
   }
   if (action === "post_pair_json") {
     return jsonResponse_(serveDrivePostPairJson_(params));
@@ -597,6 +891,7 @@ function doPost(e) {
 
   var action = String(payload.action || "").trim();
   if (action === "status") return jsonResponse_(readAllInspectionData_());
+  if (action === "meta_pair_bundle") return jsonResponse_(serveDriveMetaPairBundle_(payload));
   if (action === "post_pair_json") return jsonResponse_(serveDrivePostPairJson_(payload));
   if (action === "post_json") return jsonResponse_(serveDrivePostJson_(payload.id || payload.url || "", payload.folder || "", payload.date || "", payload.ver || ""));
   if (action === "video_b64") return jsonResponse_(serveDriveVideoBase64_(payload.id || payload.url || "", payload.date || "", payload.ver || "", payload.fast_only || ""));
@@ -621,7 +916,7 @@ function doPost(e) {
     if (!metaSheet) return jsonResponse_({ ok: false, error: "META_TAB_MISSING" });
 
     var targetDate = String(payload.targetDate || todayStr).trim();
-    var adType = String(payload.adType || "패키지(릴스+이미지)").trim();
+    var adType = String(payload.adType || "패키지(릴스+캐러셀+이미지)").trim();
     var briefText = String(payload.brief || "").trim();
     if (!briefText) return jsonResponse_({ ok: false, error: "EMPTY_BRIEF", message: "메타광고 제작 의뢰 내용을 입력해 주세요." });
 
@@ -743,13 +1038,13 @@ function doPost(e) {
   return jsonResponse_({ ok: false, error: "INVALID_POST_ACTION" });
 }
 
-// ★ 초고속 시트 전용 status 응답 (드라이브 16개 폴더 루프를 완전 제거하여 0.4초 내 즉시 반환!)
+// ★ 초고속 시트 전용 status 응답 (드라이브 루프 0회 · 0.4초 내 즉시 반환!)
 function readAllInspectionData_() {
   var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
   var driveCheck = checkDriveAccess_();
   var result = {
     ok: true,
-    schemaVersion: "6.1",
+    schemaVersion: "6.2",
     driveAuthorized: driveCheck.authorized,
     driveAuthError: driveCheck.error,
     fetchedAt: Utilities.formatDate(new Date(), "Asia/Seoul", "yyyy-MM-dd HH:mm:ss"),
@@ -858,12 +1153,16 @@ const appState = {
   dateSortBasis: 'scheduled', // 'scheduled' (업로드 예정일) | 'work' (작업/의뢰일)
   statusFilter: 'ALL',        // 'ALL' | 'ACTION_NEEDED' | 'APPROVED'
   blogCompareZoom: 'both',    // 'both' | 'initial' | 'final'
+  metaCreativeIdx: 0,         // 메타광고 멀티세트 선택 탭 (0: 전체 또는 세트 번호)
+  metaCarouselSlideMap: {},   // 캐러셀 슬라이드 현재 인덱스 상태
+  metaImageRatioMap: {},      // 단일 이미지 비율 탭('4:5' | '1:1' | 'both') 상태
   items: [],
   crosslock: [],
-  blogVersionCache: {},      // versionSignature -> { initial, final } (새 버전/새 수정시각이면 자동 교체!)
-  driveProxyCache: {},       // driveFileId -> dataUri (단건 onerror 폴백 캐시)
-  driveVideoBlobCache: {},   // driveFileId::versionSignature -> playableUrl (directUrl 또는 blobUrl)
-  videoFallbackTried: {},    // directUrl 재생 실패 시 1회 자동 Blob 폴백 추적
+  blogVersionCache: {},       // versionSignature -> { initial, final }
+  metaBundleCache: {},        // versionSignature -> { initial, final } (메타광고 멀티소재 버전 격리 캐시!)
+  driveProxyCache: {},        // driveFileId -> dataUri
+  driveVideoBlobCache: {},    // driveFileId::versionSignature -> playableUrl
+  videoFallbackTried: {},
   videoLoadingIds: {},
   hydratingItemKeys: {},
   prefetchedSignatures: {},
