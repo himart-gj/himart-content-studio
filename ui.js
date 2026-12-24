@@ -5,7 +5,7 @@
 //    - 1차 바로 통과 시(수정최종본 비어 있음) → 단일 버전만 즉시 표시
 //    - 수정 발생 시(수정최종본 채워짐) → 모바일/태블릿에서도 반드시 양옆(좌: 최초본 | 우: 최종본) 나란히 비교!
 // 3) 릴스 플레이어 수정: <iframe Drive> 왼쪽 검은 띠 & 화면 중앙 거대 플레이 버튼 가림 원천 제거 (controls 없는 풀블리드 <video> + 탭 토글)
-// 4) 네이버 블로그 이미지: 내장 WebP 팩 + Apps Script V5.0 API(batch_media_b64 / post_json) 직결로 깨짐 0%
+// 4) 정적 미디어/이미지 업로드 100% 제거: 오직 구글 시트 + Apps Script V5.0 API(status / post_json / batch_media_b64) 실시간 직결
 // 5) 각 메뉴 날짜별 그룹화 정렬: [업로드 예정일 기준] ↔ [작업/의뢰일 기준] 원클릭 전환
 // ============================================================================
 
@@ -110,14 +110,11 @@ function formatDateHeading(yyyyMmDd) {
 function resolveBlogImageSrc(block) {
   if (!block) return '';
   if (block.inline_src && block.inline_src.startsWith('data:')) return block.inline_src;
-  if (block.thumb_key && appState.thumbRegistry[block.thumb_key]) {
-    return appState.thumbRegistry[block.thumb_key];
-  }
   const did = extractDriveId(block.drive_id || block.url || block.view_url || '');
   if (did && appState.driveProxyCache[did]) {
     return appState.driveProxyCache[did];
   }
-  if (block.cdn_url && block.cdn_url.startsWith('data:')) return block.cdn_url;
+  if (block.cdn_url && (block.cdn_url.startsWith('data:') || block.cdn_url.startsWith('https://'))) return block.cdn_url;
   if (did) return `https://drive.google.com/thumbnail?id=${did}&sz=w1000`;
   return block.url || '';
 }
@@ -156,117 +153,151 @@ function parseBlogTitle(summaryText, fallbackId) {
 }
 
 // ============================================================================
-// 정적 번들 + 내장 블로그 이미지 팩 로드 & Apps Script V5.0 프록시 자동 보강
+// Apps Script V5.0 API 실시간 미디어 프록시 (GitHub 정적 이미지·번들 업로드 0건!)
+// - 시트에 기록된 드라이브 post_data.json / 폴더 링크에서 원고와 이미지를 실시간 조회
 // ============================================================================
-async function preloadStaticAssets() {
-  const bundleFiles = [
-    { id: 'REEL-20261225', url: './staging/reels/REEL-20261225.json' },
-    { id: 'BLOG-20261225', url: './staging/blog/BLOG-20261225.json' },
-    { id: 'BLOG-20261223', url: './staging/blog/BLOG-20261223.json' }
+function convertLegacyTabsToRows(tabsObj) {
+  const toRow = (it) => [
+    it.itemId || '',
+    it.target || '',
+    it.rev || '1',
+    it.status || '',
+    it.link || '',
+    it.summary || '',
+    it.museScore || '',
+    it.museFeedback || '',
+    it.geminiFix || '',
+    '', '', '',
+    it.handledToken || '',
+    it.updatedAt || ''
   ];
-  const imgPackFiles = [
-    './staging/blog/BLOG-20261223.imgs.json',
-    './staging/blog/BLOG-20261225.v1.imgs.json',
-    './staging/blog/BLOG-20261225.v3.imgs.json'
-  ];
-
-  await Promise.all([
-    ...bundleFiles.map(async (c) => {
-      try {
-        const r = await fetch(`${c.url}?v=8`);
-        if (r.ok) appState.stagingBundles[c.id] = await r.json();
-      } catch (e) {}
-    }),
-    ...imgPackFiles.map(async (u) => {
-      try {
-        const r = await fetch(`${u}?v=8`);
-        if (r.ok) {
-          const map = await r.json();
-          Object.assign(appState.thumbRegistry, map || {});
-        }
-      } catch (e) {}
-    })
-  ]);
+  return {
+    planRows: Array.isArray(tabsObj.plan) ? tabsObj.plan.map(toRow) : [],
+    reelsRows: Array.isArray(tabsObj.reels) ? tabsObj.reels.map(r => [
+      r.itemId || '', r.target || '', r.rev || '1', r.status || '',
+      r.link || '', '', r.summary || '', r.museScore || '', r.museFeedback || '', r.geminiFix || '',
+      '', '', '', r.handledToken || '', r.updatedAt || ''
+    ]) : [],
+    blogRows: Array.isArray(tabsObj.blog) ? tabsObj.blog.map(toRow) : [],
+    metaRows: Array.isArray(tabsObj.meta) ? tabsObj.meta.map(toRow) : []
+  };
 }
 
-// Apps Script V5.0 연결 시: 시트에 새로 올라온 블로그 post_data.json 및 Drive 이미지 Base64 자동 하이드레이션
+async function fetchPublicGvizSheetRows(sheetId, sheetName) {
+  try {
+    const url = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheetId)}/gviz/tq?tqx=out:json&headers=1&sheet=${encodeURIComponent(sheetName)}&_=${Date.now()}`;
+    const res = await fetch(url, { credentials: 'include' });
+    if (!res.ok) return null;
+    const text = await res.text();
+    const start = text.indexOf('{');
+    const end = text.lastIndexOf('}');
+    if (start === -1 || end === -1) return null;
+    const json = JSON.parse(text.slice(start, end + 1));
+    const tableRows = (json && json.table && json.table.rows) || [];
+    return tableRows.map(tr => (tr.c || []).map(cell => (cell && (cell.f !== undefined ? cell.f : cell.v)) ?? ''));
+  } catch (e) {
+    return null;
+  }
+}
+
 async function hydrateItemMediaViaBridge(item) {
   if (!appState.bridgeUrl || !item) return;
+  const itemKey = `${item.tabKey}::${item.itemId}`;
   const sep = appState.bridgeUrl.includes('?') ? '&' : '?';
   let changed = false;
 
-  if (item.tabKey === 'blog') {
-    const fetchPostIfMissing = async (verObj) => {
-      if (!verObj || verObj.post_data) return;
-      const targetId = extractDriveId(verObj.jsonLink || verObj.folderLink || '');
-      if (!targetId) return;
-      try {
-        const r = await fetch(`${appState.bridgeUrl}${sep}action=post_json&pin=${encodeURIComponent(appState.bridgePin)}&id=${encodeURIComponent(targetId)}`);
-        if (r.ok) {
-          const d = await r.json();
-          if (d && d.ok && d.post_data) {
-            verObj.post_data = d.post_data;
-            changed = true;
-          }
-        }
-      } catch (e) {}
-    };
-    await Promise.all([
-      fetchPostIfMissing(item.initialVer),
-      item.hasRework ? fetchPostIfMissing(item.finalVer) : Promise.resolve()
-    ]);
+  appState.hydratingItemKeys[itemKey] = true;
+  if (appState.selectedItemKey === itemKey) renderItemDetailBody(item);
 
-    const driveIdsToLoad = [];
-    [item.initialVer, item.finalVer].forEach(vo => {
-      if (!vo || !vo.post_data || !Array.isArray(vo.post_data.blocks)) return;
-      vo.post_data.blocks.forEach(b => {
-        if (b.type !== 'image') return;
-        if (b.thumb_key && appState.thumbRegistry[b.thumb_key]) return;
-        if (b.inline_src) return;
-        const did = extractDriveId(b.drive_id || b.url || '');
-        if (did && !appState.driveProxyCache[did] && !driveIdsToLoad.includes(did)) {
-          driveIdsToLoad.push(did);
-        }
-      });
-    });
-
-    if (driveIdsToLoad.length > 0) {
-      for (let i = 0; i < driveIdsToLoad.length; i += 7) {
-        const chunk = driveIdsToLoad.slice(i, i + 7);
+  try {
+    if (item.tabKey === 'blog') {
+      const fetchPostIfMissing = async (verObj) => {
+        if (!verObj || verObj.post_data) return;
+        const jsonId = extractDriveId(verObj.jsonLink || '');
+        const folderId = extractDriveId(verObj.folderLink || '');
+        const targetId = jsonId || folderId;
+        if (!targetId) return;
         try {
-          const r = await fetch(`${appState.bridgeUrl}${sep}action=batch_media_b64&pin=${encodeURIComponent(appState.bridgePin)}&w=880&ids=${encodeURIComponent(chunk.join(','))}`);
+          const r = await fetch(`${appState.bridgeUrl}${sep}action=post_json&pin=${encodeURIComponent(appState.bridgePin)}&id=${encodeURIComponent(targetId)}&folder=${encodeURIComponent(folderId)}`);
+          if (r.ok) {
+            const d = await r.json();
+            if (d && d.ok && d.post_data) {
+              verObj.post_data = d.post_data;
+              changed = true;
+            }
+          }
+        } catch (e) {}
+      };
+      await Promise.all([
+        fetchPostIfMissing(item.initialVer),
+        item.hasRework ? fetchPostIfMissing(item.finalVer) : Promise.resolve()
+      ]);
+
+      const activePost = (item.finalVer && item.finalVer.post_data) || (item.initialVer && item.initialVer.post_data);
+      if (activePost && activePost.title) {
+        item.displayTitle = activePost.title;
+      }
+
+      const driveIdsToLoad = [];
+      [item.initialVer, item.finalVer].forEach(vo => {
+        if (!vo || !vo.post_data || !Array.isArray(vo.post_data.blocks)) return;
+        vo.post_data.blocks.forEach(b => {
+          if (b.type !== 'image' || b.inline_src) return;
+          const did = extractDriveId(b.drive_id || b.url || b.view_url || '');
+          if (did && !appState.driveProxyCache[did] && !driveIdsToLoad.includes(did)) {
+            driveIdsToLoad.push(did);
+          }
+        });
+      });
+
+      if (driveIdsToLoad.length > 0) {
+        for (let i = 0; i < driveIdsToLoad.length; i += 7) {
+          const chunk = driveIdsToLoad.slice(i, i + 7);
+          try {
+            const r = await fetch(`${appState.bridgeUrl}${sep}action=batch_media_b64&pin=${encodeURIComponent(appState.bridgePin)}&w=880&ids=${encodeURIComponent(chunk.join(','))}`);
+            if (r.ok) {
+              const d = await r.json();
+              if (d && d.ok && d.images) {
+                Object.assign(appState.driveProxyCache, d.images);
+                changed = true;
+              }
+            }
+          } catch (e) {}
+        }
+      }
+
+      if (activePost && Array.isArray(activePost.blocks)) {
+        const firstImg = activePost.blocks.find(b => b.type === 'image');
+        if (firstImg) item.thumbUrl = resolveBlogImageSrc(firstImg);
+      }
+    } else if (item.tabKey === 'reels' || item.tabKey === 'meta') {
+      const coverIds = [
+        extractDriveId(item.initialVer && item.initialVer.coverLink),
+        extractDriveId(item.finalVer && item.finalVer.coverLink)
+      ].filter(id => id && !appState.driveProxyCache[id]);
+
+      if (coverIds.length > 0) {
+        try {
+          const r = await fetch(`${appState.bridgeUrl}${sep}action=batch_media_b64&pin=${encodeURIComponent(appState.bridgePin)}&w=720&ids=${encodeURIComponent(coverIds.join(','))}`);
           if (r.ok) {
             const d = await r.json();
             if (d && d.ok && d.images) {
               Object.assign(appState.driveProxyCache, d.images);
+              item.thumbUrl = resolveCoverSrc((item.finalVer && item.finalVer.coverLink) || (item.initialVer && item.initialVer.coverLink));
               changed = true;
             }
           }
         } catch (e) {}
       }
     }
-  } else if (item.tabKey === 'reels' || item.tabKey === 'meta') {
-    const coverIds = [
-      extractDriveId(item.initialVer && item.initialVer.coverLink),
-      extractDriveId(item.finalVer && item.finalVer.coverLink)
-    ].filter(id => id && !appState.driveProxyCache[id]);
-
-    if (coverIds.length > 0) {
-      try {
-        const r = await fetch(`${appState.bridgeUrl}${sep}action=batch_media_b64&pin=${encodeURIComponent(appState.bridgePin)}&w=720&ids=${encodeURIComponent(coverIds.join(','))}`);
-        if (r.ok) {
-          const d = await r.json();
-          if (d && d.ok && d.images) {
-            Object.assign(appState.driveProxyCache, d.images);
-            changed = true;
-          }
-        }
-      } catch (e) {}
+  } finally {
+    delete appState.hydratingItemKeys[itemKey];
+    if (appState.selectedItemKey === itemKey) {
+      renderItemDetailBody(item);
     }
-  }
-
-  if (changed && appState.selectedItemKey === `${item.tabKey}::${item.itemId}`) {
-    renderItemDetailBody(item);
+    if (changed) {
+      renderApp();
+    }
   }
 }
 
@@ -319,36 +350,32 @@ function buildMergedStateV5(raw) {
     });
   });
 
-  // 2) 02_릴스_영상검수 (V5.0: 21열 A~U)
+  // 2) 02_릴스_영상검수 (V5.0: 21열 A~U, 시트 직접 데이터 기반)
   (raw.reelsRows || []).forEach(row => {
     const itemId = String(row[0] || '').trim();
     if (!itemId || itemId === '항목ID') return;
-    const bundle = appState.stagingBundles[itemId] || null;
-    const bInit = bundle && (bundle.initial_version || (bundle.revisions && bundle.revisions[0])) || null;
-    const bFinal = bundle && (bundle.final_version || (bundle.revisions && bundle.revisions[bundle.revisions.length - 1])) || null;
 
     const isV5 = row.length >= 18;
-    const workDate = isV5 ? normalizeDateOnly(row[1], itemId) : normalizeDateOnly((bundle && bundle.work_date) || '2026-12-24', itemId);
+    const workDate = isV5 ? normalizeDateOnly(row[1], itemId) : normalizeDateOnly(row[14], itemId);
     const scheduledRaw = isV5 ? String(row[2] || '').trim() : String(row[1] || '').trim();
     const rev = String(isV5 ? (row[3] || '1') : (row[2] || '1')).replace(/\.0$/, '');
     const status = String(isV5 ? (row[4] || '') : (row[3] || '')).trim();
 
-    const initMp4 = isV5 ? String(row[5] || '').trim() : ((bInit && bInit.drive_video_url) || String(row[4] || '').trim());
-    const initCover = isV5 ? String(row[6] || '').trim() : ((bInit && bInit.cover_url) || String(row[5] || '').trim());
-    const initSum = isV5 ? String(row[7] || '').trim() : ((bInit && bInit.insta_body) || String(row[6] || '').trim());
-    const initScore = String(isV5 ? (row[8] || '') : ((bInit && bInit.score) || row[7] || '')).replace(/\.0$/, '');
-    const initDirective = isV5 ? String(row[9] || '').trim() : ((bInit && bInit.directive) || String(row[8] || '').trim());
+    const initMp4 = isV5 ? String(row[5] || '').trim() : String(row[4] || '').trim();
+    const initCover = isV5 ? String(row[6] || '').trim() : String(row[5] || '').trim();
+    const initSum = isV5 ? String(row[7] || '').trim() : String(row[6] || '').trim();
+    const initScore = String(isV5 ? (row[8] || '') : (row[7] || '')).replace(/\.0$/, '');
+    const initDirective = isV5 ? String(row[9] || '').trim() : String(row[8] || '').trim();
 
     const finalMp4 = isV5 ? String(row[10] || '').trim() : (Number(rev) > 1 ? String(row[4] || '').trim() : '');
     const finalCover = isV5 ? String(row[11] || '').trim() : (Number(rev) > 1 ? String(row[5] || '').trim() : '');
-    const finalCdnMp4 = isV5 ? String(row[12] || '').trim() : ((bFinal && (bFinal.video_url || bFinal.public_cdn_mp4)) || '');
+    const finalCdnMp4 = isV5 ? String(row[12] || '').trim() : '';
     const finalSum = isV5 ? String(row[13] || '').trim() : (Number(rev) > 1 ? String(row[6] || '').trim() : '');
     const finalScore = String(isV5 ? (row[14] || '') : (Number(rev) > 1 ? (row[7] || '') : '')).replace(/\.0$/, '');
     const finalJudgeMemo = isV5 ? String(row[15] || '').trim() : (Number(rev) > 1 ? String(row[8] || '').trim() : '');
     const geminiNote = isV5 ? String(row[16] || '').trim() : String(row[9] || '').trim();
     const updatedAt = isV5 ? String(row[20] || '').trim() : String(row[14] || '').trim();
 
-    // 핵심 원칙: 수정최종본 칸이 채워져 있거나 버전 > 1일 때만 최초본 vs 최종본 2열 비교! (1차 바로 통과면 단일 표시)
     const hasRework = Boolean(finalMp4 || finalCdnMp4 || finalSum || Number(rev) > 1);
     const parsedInit = parseReelCaptions(initSum);
     const parsedFinal = parseReelCaptions(finalSum || initSum);
@@ -366,44 +393,41 @@ function buildMergedStateV5(raw) {
       hasRework,
       displayTitle: (hasRework ? parsedFinal.title : parsedInit.title) || itemId,
       activeScore: (hasRework ? finalScore : initScore) || finalScore || initScore,
-      thumbUrl: (hasRework && bFinal && bFinal.cover_url) || (bInit && bInit.cover_url) || resolveCoverSrc(finalCover || initCover),
+      thumbUrl: resolveCoverSrc(finalCover || initCover),
       initialVer: {
         rev: '1',
-        videoUrl: (bInit && bInit.video_url) || (initMp4.endsWith('.mp4') ? initMp4 : ''),
+        videoUrl: initMp4.endsWith('.mp4') ? initMp4 : '',
         driveVideoUrl: initMp4,
-        coverLink: (bInit && bInit.cover_url) || initCover,
-        storyboardFrames: (bInit && bInit.storyboard_frames) || [],
-        instaBody: (bInit && bInit.insta_body) || parsedInit.instaBody,
-        fbBody: (bInit && bInit.fb_body) || parsedInit.fbBody,
+        coverLink: initCover,
+        storyboardFrames: [],
+        instaBody: parsedInit.instaBody,
+        fbBody: parsedInit.fbBody,
         score: initScore,
         directive: initDirective
       },
       finalVer: hasRework ? {
         rev,
-        videoUrl: finalCdnMp4 || (bFinal && (bFinal.video_url || bFinal.public_cdn_mp4)) || (finalMp4.endsWith('.mp4') ? finalMp4 : ''),
-        driveVideoUrl: finalMp4 || (bFinal && bFinal.drive_video_url) || '',
-        coverLink: (bFinal && bFinal.cover_url) || finalCover || initCover,
-        instaBody: (bFinal && bFinal.insta_body) || parsedFinal.instaBody,
-        fbBody: (bFinal && bFinal.fb_body) || parsedFinal.fbBody,
+        videoUrl: finalCdnMp4 || (finalMp4.endsWith('.mp4') ? finalMp4 : ''),
+        driveVideoUrl: finalMp4 || '',
+        coverLink: finalCover || initCover,
+        instaBody: parsedFinal.instaBody,
+        fbBody: parsedFinal.fbBody,
         score: finalScore || initScore,
         judgeMemo: finalJudgeMemo,
-        fixNote: (bFinal && bFinal.fix_note) || geminiNote
+        fixNote: geminiNote
       } : null,
       geminiNote,
       updatedAt
     });
   });
 
-  // 3) 03_블로그_원고검수 (V5.0: 19열 A~S)
+  // 3) 03_블로그_원고검수 (V5.0: 19열 A~S, 원고·이미지는 Apps Script API가 드라이브에서 실시간 조회)
   (raw.blogRows || []).forEach(row => {
     const itemId = String(row[0] || '').trim();
     if (!itemId || itemId === '항목ID') return;
-    const bundle = appState.stagingBundles[itemId] || null;
-    const bInit = bundle && (bundle.initial_version || (bundle.revisions && bundle.revisions[0])) || null;
-    const bFinal = bundle && (bundle.final_version || (bundle.revisions && bundle.revisions[bundle.revisions.length - 1])) || null;
 
     const isV5 = row.length >= 17;
-    const workDate = isV5 ? normalizeDateOnly(row[1], itemId) : normalizeDateOnly((bundle && bundle.work_date) || '2026-12-24', itemId);
+    const workDate = isV5 ? normalizeDateOnly(row[1], itemId) : normalizeDateOnly(row[13], itemId);
     const scheduledRaw = isV5 ? String(row[2] || '').trim() : String(row[1] || '').trim();
     const rev = String(isV5 ? (row[3] || '1') : (row[2] || '1')).replace(/\.0$/, '');
     const status = String(isV5 ? (row[4] || '') : (row[3] || '')).trim();
@@ -411,8 +435,8 @@ function buildMergedStateV5(raw) {
     const initFolder = isV5 ? String(row[5] || '').trim() : String(row[4] || '').trim();
     const initJson = isV5 ? String(row[6] || '').trim() : '';
     const initSum = isV5 ? String(row[7] || '').trim() : String(row[5] || '').trim();
-    const initScore = String(isV5 ? (row[8] || '') : ((bInit && bInit.score) || row[6] || '')).replace(/\.0$/, '');
-    const initDirective = isV5 ? String(row[9] || '').trim() : ((bInit && bInit.directive) || String(row[7] || '').trim());
+    const initScore = String(isV5 ? (row[8] || '') : (row[6] || '')).replace(/\.0$/, '');
+    const initDirective = isV5 ? String(row[9] || '').trim() : String(row[7] || '').trim();
 
     const finalFolder = isV5 ? String(row[10] || '').trim() : (Number(rev) > 1 ? String(row[4] || '').trim() : '');
     const finalJson = isV5 ? String(row[11] || '').trim() : '';
@@ -422,9 +446,10 @@ function buildMergedStateV5(raw) {
     const updatedAt = isV5 ? String(row[18] || '').trim() : String(row[13] || '').trim();
 
     const hasRework = Boolean(finalFolder || finalJson || finalSum || Number(rev) > 1);
-    const initPost = (bInit && bInit.post_data) || (!hasRework && bundle && bundle.post_data) || null;
-    const finalPost = hasRework ? ((bFinal && bFinal.post_data) || (bundle && bundle.post_data) || null) : null;
-    const activePost = finalPost || initPost;
+    const prevExisting = appState.items.find(x => x.tabKey === 'blog' && x.itemId === itemId);
+    const cachedInitPost = prevExisting && prevExisting.initialVer ? prevExisting.initialVer.post_data : null;
+    const cachedFinalPost = prevExisting && prevExisting.finalVer ? prevExisting.finalVer.post_data : null;
+    const activePost = cachedFinalPost || cachedInitPost;
     const firstImgBlock = activePost && Array.isArray(activePost.blocks) ? activePost.blocks.find(b => b.type === 'image') : null;
 
     seenIds.add(`blog::${itemId}`);
@@ -448,7 +473,7 @@ function buildMergedStateV5(raw) {
         summary: initSum,
         score: initScore,
         directive: initDirective,
-        post_data: initPost
+        post_data: cachedInitPost
       },
       finalVer: hasRework ? {
         rev,
@@ -456,8 +481,8 @@ function buildMergedStateV5(raw) {
         jsonLink: finalJson,
         summary: finalSum,
         score: finalScore || initScore,
-        fixNote: (bFinal && bFinal.fix_note) || geminiNote,
-        post_data: finalPost
+        fixNote: geminiNote,
+        post_data: cachedFinalPost
       } : null,
       geminiNote,
       updatedAt
@@ -532,7 +557,7 @@ function buildMergedStateV5(raw) {
   const validRq = (raw.reelsQueueRows || []).filter(r =>
     String(r[2] || '').trim() === 'video' && /^https:\/\//.test(String(r[3] || '').trim())
   );
-  const reelThumbs = (appState.stagingBundles['REEL-20261225'] && appState.stagingBundles['REEL-20261225'].approved_thumbs) || {};
+  const reelThumbs = {};
   validRq.slice(-5).reverse().forEach(r => {
     const mediaUrl = String(r[3] || '').trim();
     const dm = mediaUrl.match(/\/(\d{8})_/) || String(r[8] || '').match(/(202\d-\d{2}-\d{2})/);
@@ -583,9 +608,8 @@ function buildMergedStateV5(raw) {
     if (seenIds.has(`blog::${itemId}`)) return;
     seenIds.add(`blog::${itemId}`);
 
-    const bundle = appState.stagingBundles[itemId] || null;
-    const postData = bundle ? bundle.post_data : null;
-    const firstImg = postData && Array.isArray(postData.blocks) ? postData.blocks.find(b => b.type === 'image') : null;
+    const postData = null;
+    const firstImg = null;
     const note = String(r[12] || '').trim();
     const urlMatch = note.match(/https:\/\/blog\.naver\.com\/[^\s)·]+/);
 
@@ -632,18 +656,19 @@ function buildMergedStateV5(raw) {
 }
 
 // ============================================================================
-// 실시간 시트 동기화 (1순위: 내 Apps Script API -> 2순위: 정적 V5.0 스냅샷 미러)
+// 순수 실시간 시트 동기화 (GitHub 정적 파일/이미지 업로드 의존성 0%)
+// 1순위: 내 Apps Script V5.0 API 실시간 호출 (시트 4개 탭 + 교차잠금 + 드라이브 미디어 프록시)
+// 2순위: API 미연결 시 구글 로그인 브라우저 직접 시트 조회(gviz) 또는 API 1회 연결 안내
 // ============================================================================
 async function fetchDirectLiveSheets(silent) {
   appState.isSyncing = true;
   updateHeaderBadge();
 
   try {
-    await preloadStaticAssets();
-
     let rawData = null;
     let sourceLabel = '';
     let snapTime = '';
+    appState.apiUpgradeNeeded = false;
 
     if (appState.bridgeUrl) {
       try {
@@ -651,64 +676,81 @@ async function fetchDirectLiveSheets(silent) {
         const res = await fetch(`${appState.bridgeUrl}${sep}action=status&pin=${encodeURIComponent(appState.bridgePin)}&_=${Date.now()}`);
         if (res.ok) {
           const d = await res.json();
-          if (d && d.ok && d.inspection) {
-            rawData = {
-              planRows: d.inspection.plan || [],
-              reelsRows: d.inspection.reels || [],
-              blogRows: d.inspection.blog || [],
-              metaRows: d.inspection.meta || [],
-              reelsQueueRows: d.reels_queue_recent || [],
-              blogHistRows: d.blog_history_recent || [],
-              crosslockList: d.crosslock || []
-            };
-            sourceLabel = '내 API 실시간 연결됨';
-            snapTime = (d.fetchedAt || '').slice(11, 16);
+          if (d && d.ok) {
+            if (d.inspection) {
+              rawData = {
+                planRows: d.inspection.plan || [],
+                reelsRows: d.inspection.reels || [],
+                blogRows: d.inspection.blog || [],
+                metaRows: d.inspection.meta || [],
+                reelsQueueRows: d.reels_queue_recent || [],
+                blogHistRows: d.blog_history_recent || [],
+                crosslockList: d.crosslock || []
+              };
+              sourceLabel = '내 API V5 실시간 연결됨';
+              snapTime = (d.fetchedAt || '').slice(11, 16);
+            } else if (d.tabs) {
+              // 구버전(V2.0) Apps Script가 연결된 경우에도 빈 화면 없이 즉시 호환 파싱 + 업그레이드 배지 안내
+              const converted = convertLegacyTabsToRows(d.tabs);
+              rawData = {
+                ...converted,
+                reelsQueueRows: [],
+                blogHistRows: [],
+                crosslockList: []
+              };
+              appState.apiUpgradeNeeded = true;
+              sourceLabel = '내 API 연결됨 (V5 코드 교체 권장)';
+              snapTime = (d.fetchedAt || '').slice(11, 16);
+            }
+          } else if (d && d.error === 'INVALID_PIN' && !silent) {
+            showToast('관리자 PIN 번호를 확인해 주세요.');
           }
         }
       } catch (e) {}
     }
 
-    if (!rawData || (!rawData.reelsQueueRows.length && !rawData.blogHistRows.length)) {
-      try {
-        const snapRes = await fetch(`./staging/live_snapshot.json?v=${Date.now()}`);
-        if (snapRes.ok) {
-          const snap = await snapRes.json();
-          snapTime = snapTime || (snap.synced_at_kst || '').replace('2026-', '');
-          if (!rawData) {
-            rawData = {
-              planRows: (snap.inspection && snap.inspection.plan) || [],
-              reelsRows: (snap.inspection && snap.inspection.reels) || [],
-              blogRows: (snap.inspection && snap.inspection.blog) || [],
-              metaRows: (snap.inspection && snap.inspection.meta) || [],
-              reelsQueueRows: snap.reels_queue_recent || [],
-              blogHistRows: snap.blog_history_recent || [],
-              crosslockList: snap.crosslock || []
-            };
-            sourceLabel = '시트 V5.0 동기화됨';
-          } else {
-            if (!rawData.reelsQueueRows.length) rawData.reelsQueueRows = snap.reels_queue_recent || [];
-            if (!rawData.blogHistRows.length) rawData.blogHistRows = snap.blog_history_recent || [];
-          }
-        }
-      } catch (e) {}
+    // API URL이 아직 미입력이면 현재 브라우저의 구글 시트 직접 읽기(gviz) 시도
+    if (!rawData) {
+      const [pRows, rRows, bRows, mRows] = await Promise.all([
+        fetchPublicGvizSheetRows(LIVE_SHEET_IDS.inspection, '01_주간계획안_검수'),
+        fetchPublicGvizSheetRows(LIVE_SHEET_IDS.inspection, '02_릴스_영상검수'),
+        fetchPublicGvizSheetRows(LIVE_SHEET_IDS.inspection, '03_블로그_원고검수'),
+        fetchPublicGvizSheetRows(LIVE_SHEET_IDS.inspection, '04_메타광고_검수')
+      ]);
+      if (pRows || rRows || bRows || mRows) {
+        rawData = {
+          planRows: pRows || [],
+          reelsRows: rRows || [],
+          blogRows: bRows || [],
+          metaRows: mRows || [],
+          reelsQueueRows: [],
+          blogHistRows: [],
+          crosslockList: []
+        };
+        sourceLabel = '시트 직접 조회됨 (API 연결 시 이미지 활성화)';
+      }
     }
 
+    appState.needsApiSetup = !appState.bridgeUrl;
     const built = buildMergedStateV5(rawData || {});
     appState.items = built.merged;
     appState.crosslock = built.crosslock.slice().sort((a, b) => String(b.date + b.time).localeCompare(String(a.date + a.time)));
-    appState.liveReadConnected = true;
-    appState.syncSourceLabel = sourceLabel || '동기화 완료';
+    appState.liveReadConnected = Boolean(rawData);
+    appState.syncSourceLabel = sourceLabel || (appState.bridgeUrl ? 'API 응답 확인 필요' : '우측 상단 [API 설정] 필요');
     appState.isSyncing = false;
 
     const now = new Date();
     appState.lastSyncedAt = snapTime || `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
     renderApp();
-    if (!silent) showToast(`시트 V5.0 동기화 완료 (${built.merged.length}건)`);
+    if (!silent) {
+      if (rawData) showToast(`시트 실시간 동기화 완료 (${built.merged.length}건)`);
+      else showToast('우측 상단 [API 설정]에 Apps Script 웹앱 주소를 1회 연결해 주세요.');
+    }
   } catch (err) {
     appState.isSyncing = false;
     renderApp();
-    if (!silent) showToast('동기화 중 일시적인 지연이 발생했습니다.');
+    if (!silent) showToast('시트 통신 중 지연이 발생했습니다.');
   }
 }
 
@@ -943,20 +985,33 @@ function formatBlogInlineMarkup(text) {
 
 function buildNaverBlogMobileHtml(postData, fallbackItem, sidePair) {
   if (!postData || !Array.isArray(postData.blocks)) {
+    const itemKey = fallbackItem ? `${fallbackItem.tabKey}::${fallbackItem.itemId}` : '';
+    const isHydrating = Boolean(itemKey && appState.hydratingItemKeys[itemKey]);
     const meta = (fallbackItem && fallbackItem.blogMeta) || {};
-    const liveUrl = (fallbackItem && fallbackItem.liveBlogUrl) || 'https://blog.naver.com/sernal3';
+    const verLink = (fallbackItem && ((sidePair && fallbackItem._activeVerLink) || (fallbackItem.finalVer && fallbackItem.finalVer.folderLink) || (fallbackItem.initialVer && fallbackItem.initialVer.folderLink))) || '';
+    const liveUrl = verLink || (fallbackItem && fallbackItem.liveBlogUrl) || 'https://blog.naver.com/sernal3';
+    const summaryTxt = (fallbackItem && fallbackItem._activeVerSummary) || meta.note || (fallbackItem && fallbackItem.geminiNote) || '';
     return `
       <div class="naver-phone-shell ${sidePair ? 'side-pair' : ''}">
         <div class="bg-[#03C75A] text-white px-3.5 py-2 flex items-center justify-between text-[11.5px] font-extrabold">
           <span>N 블로그 · 가전도감</span>
-          <span>발행 요약</span>
+          <span>${isHydrating ? '드라이브 원고·이미지 로딩 중...' : '시트 요약'}</span>
         </div>
         <div class="p-4 space-y-3 text-xs">
           <div class="text-[11px] font-extrabold text-[#03C75A]">${escapeHtml(meta.category || '공식 포스팅')}</div>
           <h4 class="text-sm sm:text-base font-extrabold text-[#131924] leading-snug break-keep">${escapeHtml((fallbackItem && fallbackItem.displayTitle) || '블로그 원고')}</h4>
-          <p class="text-[#475569] leading-relaxed">${escapeHtml(meta.note || (fallbackItem && fallbackItem.geminiNote) || '')}</p>
+          <p class="text-[#475569] leading-relaxed whitespace-pre-line">${escapeHtml(summaryTxt)}</p>
+          ${!appState.bridgeUrl ? `
+            <div class="p-2.5 rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] text-[11px] text-[#1B64DA] font-bold">
+              상단 [API 설정]에 Apps Script V5.0 URL을 연결하면 드라이브 원고 본문과 이미지 전 장이 이 창에 실시간으로 펼쳐집니다.
+            </div>
+          ` : isHydrating ? `
+            <div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] text-[#059669] font-bold">
+              구글 드라이브에서 원고와 본문 이미지를 실시간으로 불러오는 중입니다...
+            </div>
+          ` : ''}
           <a href="${escapeHtml(liveUrl)}" target="_blank" rel="noopener noreferrer" class="tactile w-full h-10 rounded-xl bg-[#03C75A] text-white text-xs font-extrabold flex items-center justify-center gap-1.5">
-            <i data-lucide="external-link" class="w-3.5 h-3.5"></i>네이버 블로그 발행글 열기
+            <i data-lucide="external-link" class="w-3.5 h-3.5"></i>${verLink.includes('drive.google.com') ? '드라이브 원고·이미지 폴더 열기' : '네이버 블로그 발행글 열기'}
           </a>
         </div>
       </div>
@@ -1130,8 +1185,25 @@ function buildDashboardOnlyViewHtml() {
     }
   ];
 
+  const apiBannerHtml = (!appState.bridgeUrl || appState.apiUpgradeNeeded) ? `
+      <div class="rounded-[20px] border ${appState.apiUpgradeNeeded ? 'border-amber-200 bg-amber-50/80' : 'border-[#BFDBFE] bg-[#EFF6FF]/85'} p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+        <div class="space-y-0.5">
+          <div class="font-extrabold text-[#131924]">
+            ${appState.apiUpgradeNeeded ? '⚡ 연결된 Apps Script를 V5.0 코드로 1회 업데이트해 주세요' : '🔌 구글 시트 · 드라이브 실시간 API를 1회 연결해 주세요 (정적 이미지 업로드 불필요)'}
+          </div>
+          <p class="text-[#475569]">
+            [API 설정] → [Apps Script V5.0 전체 코드 복사하기]로 시트의 <strong>뮤즈검수</strong> 스크립트에 붙여넣고 배포 URL만 저장하면, 시트 내역과 드라이브 블로그 이미지·릴스가 실시간으로 바로 뜹니다.
+          </p>
+        </div>
+        <button type="button" data-open-api-modal="1" class="tactile h-9 px-3.5 rounded-xl bg-[#1B64DA] text-white font-extrabold shrink-0 cursor-pointer">
+          API 설정 열기
+        </button>
+      </div>
+  ` : '';
+
   return `
     <section class="space-y-4">
+      ${apiBannerHtml}
       <!-- 상단 4대 요약 숫자 보드 -->
       <div class="rounded-[22px] border border-[#E2E8F0] bg-[#FDFEFF] p-4 sm:p-5 shadow-[0_2px_10px_rgba(19,25,36,0.025)] space-y-4">
         <div class="flex items-center justify-between gap-2 flex-wrap">
@@ -1537,7 +1609,7 @@ function renderItemDetailBody(item) {
                 <span class="px-1.5 py-0.5 rounded bg-[#FFF1F2] text-[#E60012] text-[10.5px] sm:text-xs font-extrabold">최초본 (v1)</span>
                 <span class="font-mono text-[10.5px] sm:text-xs font-extrabold text-[#E60012]">${escapeHtml(item.initialVer.score || '-')}점</span>
               </div>
-              ${buildNaverBlogMobileHtml(item.initialVer.post_data, item, true)}
+              ${buildNaverBlogMobileHtml(item.initialVer.post_data, Object.assign({}, item, { _activeVerLink: item.initialVer.folderLink, _activeVerSummary: item.initialVer.summary }), true)}
             </div>
 
             <div class="rounded-2xl border-2 border-emerald-200 bg-emerald-50/20 p-1.5 sm:p-3 space-y-1.5 min-w-0">
@@ -1545,7 +1617,7 @@ function renderItemDetailBody(item) {
                 <span class="px-1.5 py-0.5 rounded bg-emerald-50 text-[#059669] text-[10.5px] sm:text-xs font-extrabold">최종본 (v${escapeHtml(item.finalVer.rev)})</span>
                 <span class="font-mono text-[10.5px] sm:text-xs font-extrabold text-[#059669]">${escapeHtml(item.finalVer.score || '-')}점</span>
               </div>
-              ${buildNaverBlogMobileHtml(item.finalVer.post_data, item, true)}
+              ${buildNaverBlogMobileHtml(item.finalVer.post_data, Object.assign({}, item, { _activeVerLink: item.finalVer.folderLink, _activeVerSummary: item.finalVer.summary }), true)}
             </div>
           </div>
         </div>
@@ -1696,6 +1768,11 @@ document.addEventListener('click', (e) => {
     return;
   }
 
+  if (e.target.closest('[data-open-api-modal]')) {
+    document.getElementById('sync-modal').classList.remove('hidden');
+    return;
+  }
+
   if (e.target.closest('#btn-open-meta-brief') || e.target.closest('#btn-dash-new-meta')) {
     const dateInput = document.getElementById('meta-target-date');
     if (dateInput && !dateInput.value) {
@@ -1777,7 +1854,7 @@ document.addEventListener('click', (e) => {
 
 document.addEventListener('DOMContentLoaded', () => {
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js?v=8').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=9').catch(() => {});
   }
 
   loadSavedBridgeConfig();
