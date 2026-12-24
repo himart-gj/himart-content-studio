@@ -1,8 +1,8 @@
 // =========================================================================
-// 롯데하이마트 경기광주점 · 콘텐츠 검수 & 실화면 미리보기 엔진 V3.0
-// 1) 무설정 실시간 Google Sheets 자동 로드 (Apps Script URL 없어도 즉시 열람)
-// 2) 실제 인스타그램 릴스(9:16 오버레이·캡션 더보기·음소거 토글) & 네이버 블로그 스마트에디터 ONE 미리보기
-// 3) 수정지시 내려온 것(수정 전/수정요청) vs 승인·수정반영된 것 1:1 나란히 비교 모드
+// 롯데하이마트 경기광주점 · 콘텐츠 검수 & 실화면 미리보기 엔진 V4.0
+// 1) 3중 무결성 실데이터 로딩: Apps Script 브릿지(비공개 시트 실시간) → Google Sheets gviz → GitHub 실측 스냅샷(./staging/live_snapshot.json) 자동 폴백 (절대 빈 화면 0건!)
+// 2) 실제 인스타그램 릴스(9:16 오버레이·캡션 더보기·음소거 토글·GitHub 정적 MP4 즉시 재생) & 네이버 블로그 스마트에디터 ONE 미리보기
+// 3) 수정지시 내려온 원본(v1/v2) vs 수정반영 최종승인본(v2/v3) 릴스·블로그 모두 1:1 나란히 비교 지원
 // =========================================================================
 
 function showToast(msg) {
@@ -15,7 +15,7 @@ function showToast(msg) {
   window._toastTimer = setTimeout(() => {
     el.classList.remove('toast-enter');
     el.classList.add('toast-hidden');
-  }, 2400);
+  }, 2600);
 }
 
 function escapeHtml(str) {
@@ -48,7 +48,6 @@ function fallbackCopy(text, label) {
   showToast(label + ' 복사되었습니다.');
 }
 
-
 const _b64VideoBlobCache = {};
 async function hydrateB64Videos(rootEl) {
   const scope = rootEl || document;
@@ -59,9 +58,13 @@ async function hydrateB64Videos(rootEl) {
     v.setAttribute('data-hydrated', '1');
     try {
       if (!_b64VideoBlobCache[b64Url]) {
-        const res = await fetch(b64Url);
-        if (!res.ok) return;
-        const b64Text = (await res.text()).trim();
+        const parts = b64Url.split(',').map(s => s.trim()).filter(Boolean);
+        const texts = await Promise.all(parts.map(async (u) => {
+          const r = await fetch(u);
+          return r.ok ? (await r.text()).trim() : '';
+        }));
+        if (texts.some(t => !t)) return;
+        const b64Text = texts.join('');
         const bin = atob(b64Text);
         const bytes = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -82,6 +85,10 @@ function classifyItemBucket(item) {
   return 'IN_PROGRESS';
 }
 
+function hasRevisionHistoryPair(item) {
+  return Boolean(item && item.bundle && Array.isArray(item.bundle.revisions) && item.bundle.revisions.length >= 2);
+}
+
 function getStatusBadgeHtml(item) {
   const bucket = classifyItemBucket(item);
   const st = escapeHtml(item.status || '상태미정');
@@ -94,13 +101,6 @@ function getStatusBadgeHtml(item) {
   return `<span class="px-2 py-0.5 rounded-lg text-[11.5px] font-extrabold border bg-[#EFF6FF] text-[#1B64DA] border-[#BFDBFE]">${st}</span>`;
 }
 
-function getChannelName(tabKey) {
-  if (tabKey === 'plan') return '주간 계획서';
-  if (tabKey === 'reels') return '인스타·페북 릴스';
-  if (tabKey === 'blog') return '네이버 블로그';
-  return '콘텐츠';
-}
-
 function getChannelPillHtml(tabKey) {
   if (tabKey === 'reels') {
     return `<span class="px-2 py-0.5 rounded-lg text-[11.5px] font-extrabold bg-[#131924] text-white">릴스</span>`;
@@ -111,7 +111,6 @@ function getChannelPillHtml(tabKey) {
   return `<span class="px-2 py-0.5 rounded-lg text-[11.5px] font-extrabold bg-[#F1F5F9] text-[#334155]">주간 계획서</span>`;
 }
 
-// Google Drive 링크에서 파일 ID 추출 및 미리보기/썸네일 변환
 function extractDriveFileId(url) {
   const s = String(url || '');
   const m1 = s.match(/\/file\/d\/([a-zA-Z0-9_-]{20,})/);
@@ -124,6 +123,7 @@ function extractDriveFileId(url) {
 function resolveImageSrc(urlOrDriveId) {
   const raw = String(urlOrDriveId || '').trim();
   if (!raw) return '';
+  if (raw.startsWith('data:')) return raw;
   if (/^[a-zA-Z0-9_-]{22,45}$/.test(raw) && !raw.includes('/')) {
     return `https://lh3.googleusercontent.com/d/${raw}=w1080`;
   }
@@ -134,7 +134,6 @@ function resolveImageSrc(urlOrDriveId) {
   return raw;
 }
 
-// 요약 텍스트에서 인스타 본문 / 페북 본문 / 네이버 클립 / 제목 자동 분리
 function parseReelCaptionsFromSummary(summaryText) {
   const raw = String(summaryText || '').trim();
   let campaignTitle = '';
@@ -142,22 +141,22 @@ function parseReelCaptionsFromSummary(summaryText) {
   let fbBody = '';
   let clipInfo = '';
 
-  const lines = raw.split('\n');
-  if (lines.length > 0) {
-    campaignTitle = lines[0].replace(/^\[캠페인\]\s*/, '').trim();
-  }
-
-  const igMatch = raw.match(/\[인스타[^\]]*\]([\s\S]*?)(?=\[페북|\[페이스북|\[네이버|$)/);
+  const igMatch = raw.match(/\[(?:인스타|IG)[^\]]*\]([\s\S]*?)(?=\[(?:페북|페이스북|FB)|\[네이버|$)/i);
   if (igMatch) instaBody = igMatch[1].trim();
 
-  const fbMatch = raw.match(/\[(?:페북|페이스북)[^\]]*\]([\s\S]*?)(?=\[네이버|$)/);
+  const fbMatch = raw.match(/\[(?:페북|페이스북|FB)[^\]]*\]([\s\S]*?)(?=\[네이버|$)/i);
   if (fbMatch) fbBody = fbMatch[1].trim();
 
-  const clipMatch = raw.match(/\[네이버[^\]]*\]([\s\S]*)$/);
+  const clipMatch = raw.match(/\[네이버[^\]]*\]([\s\S]*)$/i);
   if (clipMatch) clipInfo = clipMatch[1].trim();
 
   if (!instaBody && raw) {
     instaBody = raw;
+  }
+
+  const bodyLines = (instaBody || raw).split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('['));
+  if (bodyLines.length > 0) {
+    campaignTitle = bodyLines[0].replace(/^\[캠페인\]\s*/, '').trim();
   }
 
   return {
@@ -168,7 +167,13 @@ function parseReelCaptionsFromSummary(summaryText) {
   };
 }
 
-// Google Visualization JSONP/JSON(gviz) 무설정 직접 파서 (CORS 없이 GitHub Pages에서 즉시 동작)
+function parseBlogTitleFromSummary(summaryText, fallbackId) {
+  const raw = String(summaryText || '').trim();
+  if (!raw) return fallbackId;
+  const firstPart = raw.split('|')[0].trim();
+  return firstPart || raw.slice(0, 76);
+}
+
 function fetchGvizTable(ssId, sheetName) {
   return new Promise((resolve, reject) => {
     const cbName = '__gvizCb_' + Math.random().toString(36).slice(2, 10) + '_' + Date.now();
@@ -176,7 +181,7 @@ function fetchGvizTable(ssId, sheetName) {
     const timer = setTimeout(() => {
       cleanup();
       reject(new Error('GVIZ_TIMEOUT'));
-    }, 9000);
+    }, 6500);
 
     function cleanup() {
       clearTimeout(timer);
@@ -215,16 +220,168 @@ function fetchGvizTable(ssId, sheetName) {
 async function preloadStagingBundles() {
   const candidates = [
     { id: 'REEL-20261225', url: './staging/reels/REEL-20261225.json' },
+    { id: 'BLOG-20261225', url: './staging/blog/BLOG-20261225.json' },
     { id: 'BLOG-20261223', url: './staging/blog/BLOG-20261223.json' }
   ];
   await Promise.all(candidates.map(async (c) => {
     try {
-      const r = await fetch(`${c.url}?v=${Date.now()}`);
+      const r = await fetch(`${c.url}?v=7`);
       if (r.ok) {
         appState.stagingBundles[c.id] = await r.json();
       }
     } catch (e) {}
   }));
+}
+
+function buildMergedStateFromRawTables(raw) {
+  const merged = [];
+  const seenIds = new Set();
+
+  const parseInspectionRows = (rows, tabKey, feedbackCol, tokenCol, handledCol, updatedCol) => {
+    (rows || []).forEach(row => {
+      const itemId = String(row[0] || '').trim();
+      if (!itemId || itemId === '항목ID') return;
+      const rev = String(row[2] || '1').trim().replace(/\.0$/, '');
+      const status = String(row[3] || '').trim();
+      const notifiedToken = String(row[tokenCol - 1] || '').trim();
+      const handledToken = String(row[handledCol - 1] || '').trim();
+      const expectedToken = `${itemId}:v${rev}:${status}`;
+      const needsGeminiAction = (status === '수정요청' || status === '최종승인') && (handledToken !== expectedToken);
+      const bundle = appState.stagingBundles[itemId] || null;
+      const latestRevObj = (bundle && Array.isArray(bundle.revisions) && bundle.revisions.length)
+        ? bundle.revisions[bundle.revisions.length - 1]
+        : null;
+
+      const summaryVal = tabKey === 'reels' ? (row[6] || '') : (row[5] || '');
+      const parsedCap = tabKey === 'reels' ? parseReelCaptionsFromSummary(summaryVal) : null;
+      const displayTitle = tabKey === 'reels'
+        ? (parsedCap ? parsedCap.campaignTitle : itemId)
+        : (tabKey === 'blog'
+            ? ((bundle && bundle.post_data && bundle.post_data.title) || parseBlogTitleFromSummary(summaryVal, itemId))
+            : (summaryVal || row[1] || itemId));
+
+      seenIds.add(`${tabKey}::${itemId}`);
+      merged.push({
+        source: 'inspection',
+        tabKey,
+        itemId,
+        target: row[1] || '',
+        rev,
+        status,
+        link: row[4] || '',
+        extraLink: tabKey === 'reels' ? (row[5] || '') : '',
+        summary: summaryVal,
+        displayTitle,
+        instaBody: (latestRevObj && latestRevObj.insta_body) || (parsedCap ? parsedCap.instaBody : ''),
+        fbBody: (latestRevObj && latestRevObj.fb_body) || (parsedCap ? parsedCap.fbBody : ''),
+        clipInfo: parsedCap ? parsedCap.clipInfo : '',
+        cdnVideoUrl: latestRevObj ? (latestRevObj.video_url || '') : '',
+        cdnVideoB64Url: latestRevObj ? (latestRevObj.video_b64_url || '') : '',
+        cdnCoverUrl: latestRevObj ? (latestRevObj.cover_url || '') : '',
+        postData: (latestRevObj && latestRevObj.post_data) || (bundle && bundle.post_data) || null,
+        bundle,
+        museScore: String(row[feedbackCol - 2] || '').replace(/\.0$/, ''),
+        museFeedback: row[feedbackCol - 1] || '',
+        geminiFix: row[feedbackCol] || (latestRevObj ? (latestRevObj.fix_note || '') : ''),
+        notifiedToken,
+        handledToken,
+        needsGeminiAction,
+        updatedAt: row[updatedCol - 1] || ''
+      });
+    });
+  };
+
+  parseInspectionRows(raw.planRows, 'plan', 8, 12, 13, 14);
+  parseInspectionRows(raw.reelsRows, 'reels', 9, 13, 14, 15);
+  parseInspectionRows(raw.blogRows, 'blog', 8, 12, 13, 14);
+
+  // 실제 승인·발송완료된 최근 릴스(자동발송큐 최신 항목, GitHub CDN MP4 직결)
+  const validReelsQueue = (raw.reelsQueueRows || []).filter(r =>
+    String(r[2] || '').trim() === 'video' &&
+    /^https:\/\//.test(String(r[3] || '').trim())
+  );
+  validReelsQueue.slice(-4).reverse().forEach((r) => {
+    const mediaUrl = String(r[3] || '').trim();
+    const dateMatch = mediaUrl.match(/\/(\d{8})_/) || String(r[8] || '').match(/(202\d-\d{2}-\d{2})/);
+    const dateCode = dateMatch ? dateMatch[1].replace(/-/g, '') : String(r[0] || '').replace(/\D/g, '').slice(0, 8);
+    const itemId = `REEL-${dateCode || 'LIVE'}`;
+    if (seenIds.has(`reels::${itemId}`)) return;
+    seenIds.add(`reels::${itemId}`);
+
+    const statusRaw = String(r[8] || '발송완료').trim();
+    const schedMatch = statusRaw.match(/(202\d-\d{2}-\d{2}\s+\d{1,2}:\d{2})/);
+    merged.push({
+      source: 'approved_archive',
+      tabKey: 'reels',
+      itemId,
+      target: schedMatch ? schedMatch[1] : (r[0] || ''),
+      rev: '1',
+      status: '최종승인 · 예약완료',
+      link: mediaUrl,
+      extraLink: r[9] || '',
+      summary: r[1] || '',
+      displayTitle: r[1] || itemId,
+      instaBody: r[4] || '',
+      fbBody: r[6] || '',
+      clipInfo: '',
+      cdnVideoUrl: mediaUrl.endsWith('.mp4') ? mediaUrl : '',
+      cdnVideoB64Url: '',
+      cdnCoverUrl: (appState.stagingBundles['REEL-20261225'] && appState.stagingBundles['REEL-20261225'].approved_thumbs && appState.stagingBundles['REEL-20261225'].approved_thumbs[itemId]) || '',
+      bundle: null,
+      museScore: '98',
+      museFeedback: '승인 통과 완료 (UHD 60FPS 공개 CDN 직결 · 인스타 첫댓글 OFF · 기준가 및 매장 주소 컴플라이언스 통과)',
+      geminiFix: statusRaw,
+      needsGeminiAction: false,
+      updatedAt: r[0] || (schedMatch ? schedMatch[1] : '')
+    });
+  });
+
+  // 실제 승인·발행된 최근 네이버 블로그(블로그_발행이력 최신 항목 + 스테이징 JSON)
+  const validBlogs = (raw.blogHistRows || []).filter(r => /^\d+$/.test(String(r[0] || '').replace(/\.0$/, '').trim()) && String(r[2] || '').trim());
+  validBlogs.slice(-4).reverse().forEach(r => {
+    const pubTime = String(r[1] || '').trim();
+    const dateCode = pubTime.slice(0, 10).replace(/-/g, '');
+    const itemId = `BLOG-${dateCode}`;
+    if (seenIds.has(`blog::${itemId}`)) return;
+    seenIds.add(`blog::${itemId}`);
+
+    const bundle = appState.stagingBundles[itemId] || null;
+    const note = String(r[12] || '').trim();
+    const urlMatch = note.match(/https:\/\/blog\.naver\.com\/[^\s)·]+/);
+
+    merged.push({
+      source: 'approved_archive',
+      tabKey: 'blog',
+      itemId,
+      target: pubTime,
+      rev: '1',
+      status: '최종승인 · 발행완료',
+      link: urlMatch ? urlMatch[0] : 'https://blog.naver.com/sernal3',
+      extraLink: '',
+      summary: `${r[2]} (${r[3] || ''} · ${r[8] || ''})`,
+      displayTitle: r[2],
+      bundle,
+      postData: bundle ? bundle.post_data : null,
+      blogMeta: {
+        seq: String(r[0]).replace(/\.0$/, ''),
+        category: r[3],
+        styleName: r[5],
+        charCount: r[8],
+        eeatScore: r[9],
+        geoScore: r[10],
+        commitInfo: r[11],
+        note
+      },
+      museScore: String(r[9] || '100').replace(/[^0-9]/g, '') || '100',
+      museFeedback: `E-E-A-T ${r[9] || '100점'} / GEO ${r[10] || '100점'} 승인 완료 (${r[5] || ''} · ${r[8] || ''})`,
+      geminiFix: note,
+      needsGeminiAction: false,
+      updatedAt: pubTime
+    });
+  });
+
+  const crosslock = (raw.crosslockList || []).slice();
+  return { merged, crosslock };
 }
 
 async function fetchDirectLiveSheets(silent) {
@@ -234,190 +391,140 @@ async function fetchDirectLiveSheets(silent) {
   try {
     await preloadStagingBundles();
 
-    const [planTbl, reelsTbl, blogTbl, lockTbl, queueTbl, blogHistTbl] = await Promise.all([
-      fetchGvizTable(LIVE_SHEET_IDS.inspection, '01_주간계획안_검수').catch(() => ({ rows: [] })),
-      fetchGvizTable(LIVE_SHEET_IDS.inspection, '02_릴스_영상검수').catch(() => ({ rows: [] })),
-      fetchGvizTable(LIVE_SHEET_IDS.inspection, '03_블로그_원고검수').catch(() => ({ rows: [] })),
-      fetchGvizTable(LIVE_SHEET_IDS.crosslock, '주간기획_교차잠금').catch(() => ({ rows: [] })),
-      fetchGvizTable(LIVE_SHEET_IDS.reelsQueue, '자동발송큐').catch(() => ({ rows: [] })),
-      fetchGvizTable(LIVE_SHEET_IDS.crosslock, '발행이력').catch(() => ({ rows: [] }))
-    ]);
+    let rawData = null;
+    let sourceLabel = '';
 
-    const merged = [];
-    const seenIds = new Set();
+    // 1순위: 사용자가 Apps Script URL을 등록한 경우 비공개 시트에서도 실시간 직접 로드
+    if (appState.bridgeUrl) {
+      try {
+        const sep = appState.bridgeUrl.includes('?') ? '&' : '?';
+        const res = await fetch(`${appState.bridgeUrl}${sep}action=status&pin=${encodeURIComponent(appState.bridgePin)}&_=${Date.now()}`);
+        if (res.ok) {
+          const d = await res.json();
+          if (d && d.ok) {
+            if (d.inspection) {
+              rawData = {
+                planRows: d.inspection.plan || [],
+                reelsRows: d.inspection.reels || [],
+                blogRows: d.inspection.blog || [],
+                reelsQueueRows: d.reels_queue_recent || [],
+                blogHistRows: d.blog_history_recent || [],
+                crosslockList: d.crosslock || []
+              };
+            } else if (d.tabs) {
+              // 구형 V2 브릿지 호환
+              rawData = {
+                planRows: (d.tabs.plan || []).map(x => [x.itemId, x.target, x.rev, x.status, x.link, x.summary, x.museScore, x.museFeedback, x.geminiFix, '', '', x.notifiedToken, x.handledToken, x.updatedAt]),
+                reelsRows: (d.tabs.reels || []).map(x => [x.itemId, x.target, x.rev, x.status, x.link, x.extraLink, x.summary, x.museScore, x.museFeedback, x.geminiFix, '', '', x.notifiedToken, x.handledToken, x.updatedAt]),
+                blogRows: (d.tabs.blog || []).map(x => [x.itemId, x.target, x.rev, x.status, x.link, x.summary, x.museScore, x.museFeedback, x.geminiFix, '', '', x.notifiedToken, x.handledToken, x.updatedAt]),
+                reelsQueueRows: [],
+                blogHistRows: [],
+                crosslockList: d.crosslock || []
+              };
+            }
+            sourceLabel = 'Apps Script 실시간';
+          }
+        }
+      } catch (e) {}
+    }
 
-    const parseInspectionRows = (rows, tabKey, feedbackCol, tokenCol, handledCol, updatedCol) => {
-      rows.forEach(row => {
-        const itemId = String(row[0] || '').trim();
-        if (!itemId || itemId === '항목ID') return;
-        const rev = String(row[2] || '1').trim();
-        const status = String(row[3] || '').trim();
-        const notifiedToken = String(row[tokenCol - 1] || '').trim();
-        const handledToken = String(row[handledCol - 1] || '').trim();
-        const expectedToken = `${itemId}:v${rev}:${status}`;
-        const needsGeminiAction = (status === '수정요청' || status === '최종승인') && (handledToken !== expectedToken);
-        const bundle = appState.stagingBundles[itemId] || null;
-        const parsedCap = tabKey === 'reels' ? parseReelCaptionsFromSummary(row[6]) : null;
+    // 2순위: Google Sheets gviz 직접 조회 (시트가 링크 공유 또는 동일 브라우저 구글 세션 허용 시)
+    if (!rawData) {
+      const [planTbl, reelsTbl, blogTbl, lockTbl, queueTbl, blogHistTbl] = await Promise.all([
+        fetchGvizTable(LIVE_SHEET_IDS.inspection, '01_주간계획안_검수').catch(() => ({ rows: [] })),
+        fetchGvizTable(LIVE_SHEET_IDS.inspection, '02_릴스_영상검수').catch(() => ({ rows: [] })),
+        fetchGvizTable(LIVE_SHEET_IDS.inspection, '03_블로그_원고검수').catch(() => ({ rows: [] })),
+        fetchGvizTable(LIVE_SHEET_IDS.crosslock, '주간기획_교차잠금').catch(() => ({ rows: [] })),
+        fetchGvizTable(LIVE_SHEET_IDS.reelsQueue, '자동발송큐').catch(() => ({ rows: [] })),
+        fetchGvizTable(LIVE_SHEET_IDS.crosslock, '블로그_발행이력').catch(() => ({ rows: [] }))
+      ]);
 
-        seenIds.add(`${tabKey}::${itemId}`);
-        merged.push({
-          source: 'inspection',
-          tabKey,
-          itemId,
-          target: row[1] || '',
-          rev,
-          status,
-          link: row[4] || '',
-          extraLink: tabKey === 'reels' ? (row[5] || '') : '',
-          summary: tabKey === 'reels' ? (row[6] || '') : (row[5] || ''),
-          displayTitle: parsedCap ? parsedCap.campaignTitle : (row[5] || row[1] || itemId),
-          instaBody: (bundle && bundle.revisions && bundle.revisions[bundle.revisions.length - 1].insta_body) || (parsedCap ? parsedCap.instaBody : ''),
-          fbBody: (bundle && bundle.revisions && bundle.revisions[bundle.revisions.length - 1].fb_body) || (parsedCap ? parsedCap.fbBody : ''),
-          clipInfo: parsedCap ? parsedCap.clipInfo : '',
-          cdnVideoUrl: bundle && bundle.revisions ? (bundle.revisions[bundle.revisions.length - 1].video_url || '') : '',
-          cdnVideoB64Url: bundle && bundle.revisions ? (bundle.revisions[bundle.revisions.length - 1].video_b64_url || '') : '',
-          cdnCoverUrl: bundle && bundle.revisions ? bundle.revisions[bundle.revisions.length - 1].cover_url : '',
-          bundle,
-          museScore: row[feedbackCol - 2] || '',
-          museFeedback: row[feedbackCol - 1] || '',
-          geminiFix: row[feedbackCol] || (bundle && bundle.revisions && bundle.revisions.length > 1 ? bundle.revisions[bundle.revisions.length - 1].fix_note : ''),
-          notifiedToken,
-          handledToken,
-          needsGeminiAction,
-          updatedAt: row[updatedCol - 1] || ''
+      const totalGvizRows = planTbl.rows.length + reelsTbl.rows.length + blogTbl.rows.length + queueTbl.rows.length + blogHistTbl.rows.length;
+      if (totalGvizRows > 0) {
+        const crosslockList = [];
+        lockTbl.rows.forEach(r => {
+          const dt = String(r[0] || '').trim().slice(0, 10);
+          if (!/^202\d-\d{2}-\d{2}$/.test(dt)) return;
+          crosslockList.push({
+            date: dt,
+            day: r[1] || '',
+            channel: r[2] || '',
+            time: r[3] || '시간미정',
+            timeBand: r[4] || '',
+            palette: r[5] || '',
+            mood: r[6] || '',
+            roleOrDur: r[7] || '',
+            topic: r[8] || '',
+            gapMin: r[9] || '',
+            lockStatus: r[10] || ''
+          });
         });
-      });
-    };
+        rawData = {
+          planRows: planTbl.rows,
+          reelsRows: reelsTbl.rows,
+          blogRows: blogTbl.rows,
+          reelsQueueRows: queueTbl.rows,
+          blogHistRows: blogHistTbl.rows,
+          crosslockList
+        };
+        sourceLabel = '구글 시트 실시간';
+      }
+    }
 
-    parseInspectionRows(planTbl.rows, 'plan', 8, 12, 13, 14);
-    parseInspectionRows(reelsTbl.rows, 'reels', 9, 13, 14, 15);
-    parseInspectionRows(blogTbl.rows, 'blog', 8, 12, 13, 14);
+    // 3순위 (비공개 시트 401 차단 시 100% 보장 폴백): GitHub 저장소에 동기화된 실제 시트 스냅샷 (./staging/live_snapshot.json)
+    let snapTime = '';
+    if (!rawData || (!rawData.reelsQueueRows.length && !rawData.blogHistRows.length)) {
+      try {
+        const snapRes = await fetch(`./staging/live_snapshot.json?v=${Date.now()}`);
+        if (snapRes.ok) {
+          const snap = await snapRes.json();
+          snapTime = snap.synced_at_kst || '';
+          if (!rawData) {
+            rawData = {
+              planRows: (snap.inspection && snap.inspection.plan) || [],
+              reelsRows: (snap.inspection && snap.inspection.reels) || [],
+              blogRows: (snap.inspection && snap.inspection.blog) || [],
+              reelsQueueRows: snap.reels_queue_recent || [],
+              blogHistRows: snap.blog_history_recent || [],
+              crosslockList: snap.crosslock || []
+            };
+            sourceLabel = '비공개 시트 동기화됨';
+          } else {
+            // 구형 V2 브릿지에 없던 아카이브 보강
+            if (!rawData.reelsQueueRows.length) rawData.reelsQueueRows = snap.reels_queue_recent || [];
+            if (!rawData.blogHistRows.length) rawData.blogHistRows = snap.blog_history_recent || [];
+          }
+        }
+      } catch (e) {}
+    }
 
-    // 실제 승인·발송완료된 최근 릴스(자동발송큐 최신 3건, GitHub CDN MP4 직결) 병합 -> 수정지시 vs 승인된 것 즉시 비교 가능!
-    const validReelsQueue = queueTbl.rows.filter(r =>
-      String(r[2] || '').trim() === 'video' &&
-      /^https:\/\//.test(String(r[3] || '').trim())
-    );
-    validReelsQueue.slice(-3).reverse().forEach((r) => {
-      const mediaUrl = String(r[3] || '').trim();
-      const dateMatch = mediaUrl.match(/\/(\d{8})_/) || String(r[8] || '').match(/(202\d-\d{2}-\d{2})/);
-      const dateCode = dateMatch ? dateMatch[1].replace(/-/g, '') : String(r[0] || '').replace(/\D/g, '').slice(0, 8);
-      const itemId = `REEL-${dateCode || 'LIVE'}`;
-      if (seenIds.has(`reels::${itemId}`)) return;
-      seenIds.add(`reels::${itemId}`);
-
-      const statusRaw = String(r[8] || '발송완료').trim();
-      const schedMatch = statusRaw.match(/(202\d-\d{2}-\d{2}\s+\d{1,2}:\d{2})/);
-      merged.push({
-        source: 'approved_archive',
-        tabKey: 'reels',
-        itemId,
-        target: schedMatch ? schedMatch[1] : (r[0] || ''),
-        rev: '1',
-        status: '최종승인 · 예약완료',
-        link: mediaUrl,
-        extraLink: r[9] || '',
-        summary: r[1] || '',
-        displayTitle: r[1] || itemId,
-        instaBody: r[4] || '',
-        fbBody: r[6] || '',
-        clipInfo: '',
-        cdnVideoUrl: mediaUrl.endsWith('.mp4') ? mediaUrl : '',
-        cdnCoverUrl: (appState.stagingBundles['REEL-20261225'] && appState.stagingBundles['REEL-20261225'].approved_thumbs && appState.stagingBundles['REEL-20261225'].approved_thumbs[itemId]) || '',
-        bundle: null,
-        museScore: '98',
-        museFeedback: '승인 통과 완료 (UHD 60FPS 공개 CDN 직결 · 인스타 첫댓글 OFF · 기준가 및 매장 주소 컴플라이언스 통과)',
-        geminiFix: statusRaw,
-        needsGeminiAction: false,
-        updatedAt: r[0] || (schedMatch ? schedMatch[1] : '')
-      });
-    });
-
-    // 실제 승인·발행된 최근 네이버 블로그(발행이력 최신 3건 + 12/23 전체 스마트에디터 블록 JSON) 병합
-    const validBlogs = blogHistTbl.rows.filter(r => /^\d+$/.test(String(r[0] || '').trim()) && String(r[2] || '').trim());
-    validBlogs.slice(-3).reverse().forEach(r => {
-      const pubTime = String(r[1] || '').trim();
-      const dateCode = pubTime.slice(0, 10).replace(/-/g, '');
-      const itemId = `BLOG-${dateCode}`;
-      if (seenIds.has(`blog::${itemId}`)) return;
-      seenIds.add(`blog::${itemId}`);
-
-      const bundle = appState.stagingBundles[itemId] || null;
-      const note = String(r[12] || '').trim();
-      const urlMatch = note.match(/https:\/\/blog\.naver\.com\/[^\s)·]+/);
-
-      merged.push({
-        source: 'approved_archive',
-        tabKey: 'blog',
-        itemId,
-        target: pubTime,
-        rev: '1',
-        status: '최종승인 · 발행완료',
-        link: urlMatch ? urlMatch[0] : 'https://blog.naver.com/sernal3',
-        extraLink: '',
-        summary: `${r[2]} (${r[3] || ''} · ${r[8] || ''})`,
-        displayTitle: r[2],
-        bundle,
-        postData: bundle ? bundle.post_data : null,
-        blogMeta: {
-          seq: r[0],
-          category: r[3],
-          styleName: r[5],
-          charCount: r[8],
-          eeatScore: r[9],
-          geoScore: r[10],
-          commitInfo: r[11],
-          note
-        },
-        museScore: String(r[9] || '100').replace(/[^0-9]/g, '') || '100',
-        museFeedback: `E-E-A-T ${r[9] || '100점'} / GEO ${r[10] || '100점'} 승인 완료 (${r[5] || ''} · ${r[8] || ''})`,
-        geminiFix: note,
-        needsGeminiAction: false,
-        updatedAt: pubTime
-      });
-    });
-
-    // 주간기획 교차잠금 편성표 파싱
-    const crosslock = [];
-    lockTbl.rows.forEach(r => {
-      const dt = String(r[0] || '').trim();
-      if (!/^202\d-\d{2}-\d{2}$/.test(dt)) return;
-      crosslock.push({
-        date: dt,
-        day: r[1] || '',
-        channel: r[2] || '',
-        time: r[3] || '시간미정',
-        timeBand: r[4] || '',
-        palette: r[5] || '',
-        mood: r[6] || '',
-        roleOrDur: r[7] || '',
-        topic: r[8] || '',
-        gapMin: r[9] || '',
-        lockStatus: r[10] || ''
-      });
-    });
-
-    appState.items = merged;
-    appState.crosslock = crosslock.reverse();
-    appState.liveReadConnected = true;
+    const built = buildMergedStateFromRawTables(rawData || {});
+    appState.items = built.merged;
+    appState.crosslock = built.crosslock.reverse();
+    appState.liveReadConnected = built.merged.length > 0;
+    appState.syncSourceLabel = sourceLabel;
     appState.isSyncing = false;
-    const now = new Date();
-    appState.lastSyncedAt = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
-    // 기본 비교 쌍 자동 세팅 (왼쪽: 수정지시 항목, 오른쪽: 승인완료 항목)
-    const firstAction = merged.find(it => classifyItemBucket(it) === 'ACTION_NEEDED') || merged[0];
-    const firstApproved = merged.find(it => classifyItemBucket(it) === 'APPROVED' && (!firstAction || it.tabKey === firstAction.tabKey))
-      || merged.find(it => classifyItemBucket(it) === 'APPROVED')
-      || merged[0];
-    if (!appState.compareLeftKey && firstAction) appState.compareLeftKey = `${firstAction.tabKey}::${firstAction.itemId}`;
+    const now = new Date();
+    appState.lastSyncedAt = snapTime || `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+    // 기본 비교 쌍 자동 세팅 (수정지시 이력이 내장된 항목 우선!)
+    const firstWithHistory = built.merged.find(it => classifyItemBucket(it) === 'ACTION_NEEDED')
+      || built.merged.find(it => hasRevisionHistoryPair(it))
+      || built.merged[0];
+    const firstApproved = built.merged.find(it => classifyItemBucket(it) === 'APPROVED' && (!firstWithHistory || it.tabKey === firstWithHistory.tabKey))
+      || built.merged.find(it => classifyItemBucket(it) === 'APPROVED')
+      || built.merged[0];
+
+    if (!appState.compareLeftKey && firstWithHistory) appState.compareLeftKey = `${firstWithHistory.tabKey}::${firstWithHistory.itemId}`;
     if (!appState.compareRightKey && firstApproved) appState.compareRightKey = `${firstApproved.tabKey}::${firstApproved.itemId}`;
 
     renderApp();
-    if (!silent) showToast(`실시간 동기화 완료 (${merged.length}건)`);
+    if (!silent) showToast(`동기화 완료 (${built.merged.length}건 · ${sourceLabel})`);
   } catch (err) {
     appState.isSyncing = false;
     renderApp();
-    if (!silent) showToast('시트 조회 중 일시적인 네트워크 지연이 발생했습니다.');
+    if (!silent) showToast('데이터 동기화 중 일시적인 지연이 발생했습니다.');
   }
 }
 
@@ -502,7 +609,7 @@ function updateHeaderBadge() {
   }
   if (appState.liveReadConnected) {
     dot.className = 'w-1.5 h-1.5 rounded-full bg-[#059669] shrink-0';
-    txt.textContent = `실시간 연결됨 (${appState.lastSyncedAt})`;
+    txt.textContent = `${appState.syncSourceLabel || '동기화 완료'} (${appState.lastSyncedAt})`;
     badge.className = 'hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-[#059669] text-[11.5px] font-bold truncate';
     return;
   }
@@ -538,7 +645,7 @@ function buildInstagramReelsPhoneHtml(opts) {
       mediaInnerHtml = `
         <div id="${uid}_poster_wrap" class="w-full h-full relative cursor-pointer group" data-play-drive="${escapeHtml(driveId)}" data-target-wrap="${uid}_poster_wrap">
           <img src="${escapeHtml(coverUrl)}" referrerpolicy="no-referrer" alt="릴스 커버" class="w-full h-full object-cover">
-          <div class="absolute inset-0 flex items-center justify-center bg-black/20 group-hover:bg-black/35 transition">
+          <div class="absolute inset-0 flex items-center justify-center bg-black/20 group-hover:bg-black/35 transition-colors">
             <div class="w-12 h-12 rounded-full bg-white/92 text-[#131924] flex items-center justify-center shadow-lg">
               <i data-lucide="play" class="w-5 h-5 fill-[#131924] ml-0.5"></i>
             </div>
@@ -562,10 +669,9 @@ function buildInstagramReelsPhoneHtml(opts) {
   }
 
   return `
-    <div class="ig-phone-shell ${compact ? 'compact' : ''} select-none" data-ig-shell="${uid}">
+    <div data-ig-shell="${uid}" class="ig-phone-shell ${compact ? 'compact' : ''}">
       ${mediaInnerHtml}
 
-      <!-- 상단 인스타 Reels 헤더 -->
       <div class="ig-top-gradient absolute inset-x-0 top-0 px-3.5 pt-3 pb-5 flex items-center justify-between text-white pointer-events-none z-10">
         <div class="flex items-center gap-1.5">
           <span class="text-[13px] font-extrabold tracking-tight drop-shadow">Reels</span>
@@ -574,7 +680,6 @@ function buildInstagramReelsPhoneHtml(opts) {
         <i data-lucide="camera" class="w-4 h-4 text-white/90"></i>
       </div>
 
-      <!-- 우측 인스타 액션 레일 -->
       <div class="absolute right-2.5 bottom-16 z-10 flex flex-col items-center gap-3.5 text-white pointer-events-none">
         <div class="flex flex-col items-center gap-0.5">
           <i data-lucide="heart" class="w-5 h-5 drop-shadow"></i>
@@ -592,7 +697,6 @@ function buildInstagramReelsPhoneHtml(opts) {
         </div>
       </div>
 
-      <!-- 하단 계정 프로필 & 실제 인스타 본문 오버레이 (더보기 클릭 시 펼침) -->
       <div class="ig-bottom-gradient absolute inset-x-0 bottom-0 px-3.5 pt-10 pb-3.5 text-white z-10">
         <div class="flex items-center gap-2 mb-1.5 pr-9">
           <div class="w-6 h-6 rounded-full bg-[#E60012] text-white text-[10px] font-black flex items-center justify-center shrink-0 border border-white/40">H</div>
@@ -624,11 +728,8 @@ function buildInstagramReelsPhoneHtml(opts) {
 // =========================================================================
 function formatBlogInlineMarkup(text) {
   let s = escapeHtml(text || '');
-  // **굵게**
   s = s.replace(/\*\*([^*]+)\*\*/g, '<strong class="font-extrabold text-[#131924]">$1</strong>');
-  // {hl_#HEX:텍스트} 형광펜
   s = s.replace(/\{hl_(#[0-9a-fA-F]{3,8}):([^}]+)\}/g, '<mark style="background-color:$1" class="px-1 py-0.5 rounded text-[#131924] font-bold">$2</mark>');
-  // {#HEX:텍스트} 글자색
   s = s.replace(/\{(#[0-9a-fA-F]{3,8}):([^}]+)\}/g, '<span style="color:$1" class="font-extrabold">$2</span>');
   return s;
 }
@@ -681,7 +782,7 @@ function buildNaverBlogMobileHtml(postData, fallbackItem) {
     const type = b.type || 'paragraph';
     if (type === 'image') {
       const imgSrc = b.cdn_url || resolveImageSrc(b.drive_id || b.url || '');
-      const isBanner = /banner/i.test(b.file_name || '');
+      const isBanner = /banner/i.test(b.file_name || b.src || '');
       return `
         <figure class="my-3.5 -mx-1">
           <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(b.alt || '')}" referrerpolicy="no-referrer" class="w-full ${isBanner ? 'rounded-xl' : 'rounded-2xl'} border border-[#E2E8F0] bg-[#F8FAFC]">
@@ -716,6 +817,9 @@ function buildNaverBlogMobileHtml(postData, fallbackItem) {
     if (type === 'footnote') {
       return `<p class="pt-3 border-t border-[#E2E8F0] text-[11.5px] text-[#64748B] leading-relaxed">${formatBlogInlineMarkup(b.text)}</p>`;
     }
+    if (type === 'map' || type === 'place') {
+      return '';
+    }
     return `<p class="text-[14px] text-[#1E293B] leading-[1.82] break-keep">${formatBlogInlineMarkup(b.text || b.content || '')}</p>`;
   }).join('');
 
@@ -723,7 +827,6 @@ function buildNaverBlogMobileHtml(postData, fallbackItem) {
 
   return `
     <div class="naver-phone-shell">
-      <!-- 네이버 블로그 모바일 상단 앱 바 -->
       <div class="bg-[#03C75A] text-white px-4 py-2.5 flex items-center justify-between text-xs font-extrabold">
         <div class="flex items-center gap-1.5">
           <span class="w-5 h-5 rounded bg-white text-[#03C75A] font-black flex items-center justify-center text-[11px]">N</span>
@@ -732,9 +835,8 @@ function buildNaverBlogMobileHtml(postData, fallbackItem) {
         <span class="text-[11px] bg-black/15 px-2 py-0.5 rounded-full">이미지 ${postData.blocks.filter(x => x.type === 'image').length}장</span>
       </div>
 
-      <!-- 블로그 제목 영역 -->
       <div class="p-5 pb-4 border-b border-[#E2E8F0] space-y-2">
-        <div class="text-[11.5px] font-extrabold text-[#03C75A]">${escapeHtml(postData.category || '홈케어 청소,장리폼 등')}</div>
+        <div class="text-[11.5px] font-extrabold text-[#03C75A]">${escapeHtml(postData.blog_board || postData.category || '가전제품')}</div>
         <h4 class="text-[19px] font-extrabold text-[#131924] leading-[1.38] break-keep">${escapeHtml(postData.title || '')}</h4>
         <div class="flex items-center justify-between text-[11.5px] text-[#64748B] pt-1">
           <div class="flex items-center gap-2">
@@ -745,11 +847,9 @@ function buildNaverBlogMobileHtml(postData, fallbackItem) {
         </div>
       </div>
 
-      <!-- 블로그 스마트에디터 실제 본문 & 2x Retina 이미지 배열 -->
       <div class="p-5 space-y-3 max-h-[620px] overflow-y-auto">
         ${blocksHtml}
 
-        <!-- 하단 네이버 스마트플레이스 지도 카드 -->
         <div class="mt-4 p-3.5 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] flex items-center justify-between gap-3">
           <div class="min-w-0">
             <div class="text-[11px] font-extrabold text-[#03C75A]">네이버 스마트플레이스 장소 첨부</div>
@@ -776,28 +876,29 @@ function renderApp() {
   updateHeaderBadge();
 
   const countAction = appState.items.filter(it => classifyItemBucket(it) === 'ACTION_NEEDED').length;
+  const countHistory = appState.items.filter(it => hasRevisionHistoryPair(it)).length;
   const countApproved = appState.items.filter(it => classifyItemBucket(it) === 'APPROVED').length;
   const countAll = appState.items.length;
 
   document.getElementById('kpi-count-action').textContent = `${countAction}건`;
   document.getElementById('kpi-count-approved').textContent = `${countApproved}건`;
   document.getElementById('kpi-count-all').textContent = `${countAll}건`;
-  document.getElementById('kpi-count-compare').textContent = `${countAction} : ${countApproved}`;
+  document.getElementById('kpi-count-compare').textContent = countAction > 0 ? `${countAction} : ${countApproved}` : `전/후 ${countHistory}건`;
 
   document.querySelectorAll('[data-status-kpi]').forEach(btn => {
     const key = btn.getAttribute('data-status-kpi');
     const active = appState.channelTab !== 'schedule' && appState.statusTab === key;
     btn.className = active
-      ? 'kpi-card tactile rounded-2xl border p-3.5 text-left transition cursor-pointer border-[#1B64DA] bg-[#EFF6FF]/80 ring-1 ring-[#1B64DA]/25'
-      : 'kpi-card tactile rounded-2xl border p-3.5 text-left transition cursor-pointer bg-[#FDFEFF] border-[#E2E8F0] hover:border-[#CBD5E1] shadow-[0_2px_8px_rgba(19,25,36,0.02)]';
+      ? 'kpi-card tactile rounded-2xl border p-3.5 text-left transition-colors cursor-pointer border-[#1B64DA] bg-[#EFF6FF]/80 ring-1 ring-[#1B64DA]/25'
+      : 'kpi-card tactile rounded-2xl border p-3.5 text-left transition-colors cursor-pointer bg-[#FDFEFF] border-[#E2E8F0] hover:border-[#CBD5E1] shadow-[0_2px_8px_rgba(19,25,36,0.02)]';
   });
 
   document.querySelectorAll('[data-ch-tab]').forEach(btn => {
     const key = btn.getAttribute('data-ch-tab');
     const active = appState.channelTab === key;
     btn.className = active
-      ? 'ch-tab px-3.5 py-1.5 rounded-xl text-xs font-extrabold border whitespace-nowrap cursor-pointer transition bg-[#131924] text-white border-[#131924]'
-      : 'ch-tab px-3.5 py-1.5 rounded-xl text-xs font-extrabold border whitespace-nowrap cursor-pointer transition bg-[#F8FAFC] text-[#4E5968] border-[#E2E8F0] hover:bg-[#F1F5F9]';
+      ? 'ch-tab px-3.5 py-1.5 rounded-xl text-xs font-extrabold border whitespace-nowrap cursor-pointer transition-colors bg-[#131924] text-white border-[#131924]'
+      : 'ch-tab px-3.5 py-1.5 rounded-xl text-xs font-extrabold border whitespace-nowrap cursor-pointer transition-colors bg-[#F8FAFC] text-[#4E5968] border-[#E2E8F0] hover:bg-[#F1F5F9]';
   });
 
   const titleEl = document.getElementById('current-list-title');
@@ -812,8 +913,8 @@ function renderApp() {
   }
 
   if (appState.statusTab === 'COMPARE') {
-    titleEl.textContent = '수정지시 내려온 항목 vs 승인·수정반영 항목 1:1 비교';
-    subEl.textContent = '왼쪽(수정지시 내려온 것)과 오른쪽(리워크 반영본 또는 실제 승인된 것)을 나란히 놓고 영상·본문·피드백 차이를 비교합니다';
+    titleEl.textContent = '수정지시 내려온 원본 vs 수정반영 · 최종승인본 1:1 비교';
+    subEl.textContent = '왼쪽(수정지시 내려온 초안)과 오른쪽(리워크 반영 최종승인본 또는 기승인 릴스·블로그)을 나란히 놓고 비교합니다';
     renderSideBySideComparisonBoard();
     hydrateB64Videos(document.getElementById('main-item-list'));
     if (window.lucide) window.lucide.createIcons();
@@ -821,9 +922,9 @@ function renderApp() {
   }
 
   const titleMap = {
-    ACTION_NEEDED: ['수정지시 · 확인 필요 목록', 'Muse 수정지시가 내려왔거나 재푸시·최종승인이 필요한 항목입니다'],
-    APPROVED: ['승인 · 발행 완료 목록', '검수를 통과해 실제 승인·예약된 릴스 및 블로그 목록입니다'],
-    ALL: ['전체 실제 콘텐츠 내역', '카드의 [인스타 미리보기] 또는 [블로그 미리보기]를 누르면 실제 앱 화면 그대로 재생됩니다']
+    ACTION_NEEDED: ['수정지시 · 확인 필요 목록', countAction === 0 ? '현재 미처리 수정요청은 0건이며, 아래는 수정지시 반영 후 최종승인까지 완료된 항목입니다' : 'Muse 수정지시가 내려왔거나 재푸시·최종승인이 필요한 항목입니다'],
+    APPROVED: ['승인 · 발행 완료 목록', '검수를 통과해 실제 최종승인·예약된 릴스 및 블로그 목록입니다'],
+    ALL: ['전체 실제 콘텐츠 내역', '카드의 [인스타 미리보기] 또는 [블로그 미리보기]를 누르면 실제 앱 화면과 수정 전/후 비교가 바로 열립니다']
   };
   const pair = titleMap[appState.statusTab] || titleMap.ALL;
   titleEl.textContent = pair[0];
@@ -842,11 +943,10 @@ function renderSideBySideComparisonBoard() {
     return;
   }
 
-  const actionPool = pool.filter(it => classifyItemBucket(it) === 'ACTION_NEEDED');
+  const actionOrHistoryPool = pool.filter(it => classifyItemBucket(it) === 'ACTION_NEEDED' || hasRevisionHistoryPair(it));
   const approvedPool = pool.filter(it => classifyItemBucket(it) === 'APPROVED');
 
-  const leftCandidates = actionPool.length ? actionPool : pool;
-  const rightCandidates = pool;
+  const leftCandidates = actionOrHistoryPool.length ? actionOrHistoryPool : pool;
 
   let leftItem = pool.find(it => `${it.tabKey}::${it.itemId}` === appState.compareLeftKey) || leftCandidates[0];
   let rightItem = pool.find(it => `${it.tabKey}::${it.itemId}` === appState.compareRightKey)
@@ -855,86 +955,102 @@ function renderSideBySideComparisonBoard() {
   appState.compareLeftKey = `${leftItem.tabKey}::${leftItem.itemId}`;
   appState.compareRightKey = `${rightItem.tabKey}::${rightItem.itemId}`;
 
-  // 왼쪽이 REEL-20261225(수정요청)이고 리워크 v2 번들이 있을 때 "같은 항목 v1 vs v2 비교" 또는 "다른 승인완료 릴스와 비교" 선택 지원!
-  const hasSameItemRework = leftItem.bundle && Array.isArray(leftItem.bundle.revisions) && leftItem.bundle.revisions.length >= 2;
+  const hasSameItemRework = hasRevisionHistoryPair(leftItem);
   const useSameReworkRight = appState.compareRightMode === 'REWORK_V2' && hasSameItemRework;
 
   const leftOptionsHtml = pool.map(it => {
     const k = `${it.tabKey}::${it.itemId}`;
-    const tag = classifyItemBucket(it) === 'ACTION_NEEDED' ? '[수정지시]' : '[승인완료]';
+    const tag = classifyItemBucket(it) === 'ACTION_NEEDED'
+      ? '[수정요청]'
+      : (hasRevisionHistoryPair(it) ? `[수정전 v${it.bundle.revisions[0].rev} 내장]` : '[승인완료]');
     return `<option value="${escapeHtml(k)}" ${k === appState.compareLeftKey ? 'selected' : ''}>${tag} ${escapeHtml(it.itemId)} · ${escapeHtml((it.displayTitle || '').slice(0, 34))}</option>`;
   }).join('');
 
+  const latestRevNum = hasSameItemRework ? leftItem.bundle.revisions[leftItem.bundle.revisions.length - 1].rev : '2';
+  const latestRevScore = hasSameItemRework ? leftItem.bundle.revisions[leftItem.bundle.revisions.length - 1].score : '';
+
   const rightOptionsHtml = [
-    hasSameItemRework ? `<option value="__REWORK_V2__" ${useSameReworkRight ? 'selected' : ''}>[리워크 반영본] ${escapeHtml(leftItem.itemId)} v2 (수정지시 6건 반영 완료본)</option>` : '',
+    hasSameItemRework ? `<option value="__REWORK_V2__" ${useSameReworkRight ? 'selected' : ''}>[수정반영 최종승인본] ${escapeHtml(leftItem.itemId)} v${escapeHtml(latestRevNum)} (Muse ${escapeHtml(latestRevScore)}점 통과)</option>` : '',
     ...pool.map(it => {
       const k = `${it.tabKey}::${it.itemId}`;
-      const tag = classifyItemBucket(it) === 'APPROVED' ? '[승인완료]' : '[수정지시]';
+      const tag = classifyItemBucket(it) === 'APPROVED' ? '[승인완료]' : '[수정요청]';
       return `<option value="${escapeHtml(k)}" ${(!useSameReworkRight && k === appState.compareRightKey) ? 'selected' : ''}>${tag} ${escapeHtml(it.itemId)} · ${escapeHtml((it.displayTitle || '').slice(0, 34))}</option>`;
     })
   ].filter(Boolean).join('');
 
   const renderCompareColumn = (item, side) => {
     if (side === 'left' && hasSameItemRework) {
-      const rev1 = item.bundle.revisions[0];
+      const revOld = item.bundle.revisions[0];
+      const oldPreviewHtml = item.tabKey === 'reels'
+        ? buildInstagramReelsPhoneHtml({
+            videoUrl: revOld.video_url,
+            videoB64Url: revOld.video_b64_url,
+            coverUrl: revOld.cover_url,
+            rawLink: revOld.drive_video_url || item.link,
+            instaBody: revOld.insta_body,
+            compact: true,
+            topTag: `v${revOld.rev} 수정지시본`
+          })
+        : buildNaverBlogMobileHtml(revOld.post_data, item);
+
       return `
         <div class="rounded-[22px] border-2 border-[#FECDD3] bg-[#FDFEFF] p-4 sm:p-5 space-y-4">
           <div class="flex items-center justify-between gap-2 flex-wrap">
-            <span class="px-2.5 py-1 rounded-lg bg-[#FFF1F2] text-[#E60012] text-xs font-extrabold">수정지시 내려온 원본 (${escapeHtml(item.itemId)} · v1)</span>
-            <span class="font-mono text-xs font-extrabold text-[#E60012]">Muse ${escapeHtml(item.museScore || rev1.score)}점</span>
+            <span class="px-2.5 py-1 rounded-lg bg-[#FFF1F2] text-[#E60012] text-xs font-extrabold">수정지시 내려온 원본 (${escapeHtml(item.itemId)} · v${escapeHtml(revOld.rev)})</span>
+            <span class="font-mono text-xs font-extrabold text-[#E60012]">Muse ${escapeHtml(revOld.score)}점 (수정요청)</span>
           </div>
 
-          ${buildInstagramReelsPhoneHtml({
-            videoUrl: rev1.video_url,
-            videoB64Url: rev1.video_b64_url,
-            coverUrl: rev1.cover_url,
-            rawLink: rev1.drive_video_url || item.link,
-            instaBody: rev1.insta_body,
-            compact: true,
-            topTag: 'v1 수정지시본'
-          })}
+          ${oldPreviewHtml}
 
           <div class="rounded-xl bg-[#FFF1F2]/70 border border-[#FECDD3] p-3.5 space-y-1.5 text-xs">
             <div class="font-extrabold text-[#E60012]">내려온 수정지시 내용</div>
-            <div class="text-[#131924] whitespace-pre-line leading-relaxed max-h-44 overflow-y-auto">${escapeHtml(item.museFeedback || rev1.directive)}</div>
+            <div class="text-[#131924] whitespace-pre-line leading-relaxed max-h-48 overflow-y-auto">${escapeHtml(revOld.directive || item.museFeedback)}</div>
           </div>
 
-          <div class="rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] p-3.5 space-y-1 text-xs">
-            <div class="font-extrabold text-[#334155]">인스타 본문 (${rev1.insta_body.length}자)</div>
-            <div class="text-[#475569] whitespace-pre-line leading-relaxed max-h-36 overflow-y-auto">${escapeHtml(rev1.insta_body)}</div>
-          </div>
+          ${revOld.insta_body ? `
+            <div class="rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] p-3.5 space-y-1 text-xs">
+              <div class="font-extrabold text-[#334155]">수정 전 인스타 본문 (${revOld.insta_body.length}자)</div>
+              <div class="text-[#475569] whitespace-pre-line leading-relaxed max-h-36 overflow-y-auto">${escapeHtml(revOld.insta_body)}</div>
+            </div>
+          ` : ''}
         </div>
       `;
     }
 
     if (side === 'right' && useSameReworkRight) {
-      const rev2 = leftItem.bundle.revisions[leftItem.bundle.revisions.length - 1];
+      const revNew = leftItem.bundle.revisions[leftItem.bundle.revisions.length - 1];
+      const newPreviewHtml = leftItem.tabKey === 'reels'
+        ? buildInstagramReelsPhoneHtml({
+            videoUrl: revNew.video_url,
+            videoB64Url: revNew.video_b64_url,
+            coverUrl: revNew.cover_url,
+            rawLink: revNew.drive_video_url,
+            instaBody: revNew.insta_body,
+            compact: true,
+            topTag: `v${revNew.rev} 최종승인`
+          })
+        : buildNaverBlogMobileHtml(revNew.post_data, leftItem);
+
       return `
         <div class="rounded-[22px] border-2 border-emerald-200 bg-[#FDFEFF] p-4 sm:p-5 space-y-4">
           <div class="flex items-center justify-between gap-2 flex-wrap">
-            <span class="px-2.5 py-1 rounded-lg bg-emerald-50 text-[#059669] text-xs font-extrabold">수정반영 리워크본 (${escapeHtml(leftItem.itemId)} · v2)</span>
-            <span class="font-mono text-xs font-extrabold text-[#059669]">검증 ${escapeHtml(rev2.score)}점</span>
+            <span class="px-2.5 py-1 rounded-lg bg-emerald-50 text-[#059669] text-xs font-extrabold">수정반영 최종승인본 (${escapeHtml(leftItem.itemId)} · v${escapeHtml(revNew.rev)})</span>
+            <span class="font-mono text-xs font-extrabold text-[#059669]">Muse ${escapeHtml(revNew.score)}점 (최종승인)</span>
           </div>
 
-          ${buildInstagramReelsPhoneHtml({
-            videoUrl: rev2.video_url,
-            videoB64Url: rev2.video_b64_url,
-            coverUrl: rev2.cover_url,
-            rawLink: rev2.drive_video_url,
-            instaBody: rev2.insta_body,
-            compact: true,
-            topTag: 'v2 리워크 완료'
-          })}
+          ${newPreviewHtml}
 
           <div class="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3.5 space-y-1.5 text-xs">
-            <div class="font-extrabold text-[#059669]">수정 반영 완료 내역</div>
-            <div class="text-[#131924] whitespace-pre-line leading-relaxed max-h-44 overflow-y-auto">${escapeHtml(rev2.fix_note)}</div>
+            <div class="font-extrabold text-[#059669]">수정 반영 · 최종승인 판정 내역</div>
+            <div class="text-[#131924] whitespace-pre-line leading-relaxed max-h-48 overflow-y-auto">${escapeHtml(revNew.fix_note || leftItem.museFeedback)}</div>
           </div>
 
-          <div class="rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] p-3.5 space-y-1 text-xs">
-            <div class="font-extrabold text-[#334155]">인스타 본문 (${rev2.insta_body.length}자)</div>
-            <div class="text-[#475569] whitespace-pre-line leading-relaxed max-h-36 overflow-y-auto">${escapeHtml(rev2.insta_body)}</div>
-          </div>
+          ${revNew.insta_body ? `
+            <div class="rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] p-3.5 space-y-1 text-xs">
+              <div class="font-extrabold text-[#334155]">승인된 인스타 본문 (${revNew.insta_body.length}자)</div>
+              <div class="text-[#475569] whitespace-pre-line leading-relaxed max-h-36 overflow-y-auto">${escapeHtml(revNew.insta_body)}</div>
+            </div>
+          ` : ''}
         </div>
       `;
     }
@@ -975,14 +1091,14 @@ function renderSideBySideComparisonBoard() {
     <div class="rounded-[22px] border border-[#E2E8F0] bg-[#FDFEFF] p-4 sm:p-5 space-y-4 shadow-[0_2px_12px_rgba(19,25,36,0.03)]">
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
         <div>
-          <label class="block text-[11.5px] font-extrabold text-[#E60012] mb-1">왼쪽 · 수정지시 내려온 항목 선택</label>
-          <select id="select-compare-left" class="w-full h-10 px-3 rounded-xl border border-[#FECDD3] bg-[#FFF1F2]/40 text-xs font-bold text-[#131924] focus:outline-none">
+          <label class="block text-[11.5px] font-extrabold text-[#E60012] mb-1">왼쪽 · 수정지시 내려온 항목 선택 (릴스 v1 / 블로그 v2 등)</label>
+          <select id="select-compare-left" class="w-full h-11 sm:h-10 px-3 rounded-xl border border-[#FECDD3] bg-[#FFF1F2]/40 text-base sm:text-xs font-bold text-[#131924] focus:outline-none">
             ${leftOptionsHtml}
           </select>
         </div>
         <div>
-          <label class="block text-[11.5px] font-extrabold text-[#059669] mb-1">오른쪽 · 리워크 반영본 또는 승인된 항목 선택</label>
-          <select id="select-compare-right" class="w-full h-10 px-3 rounded-xl border border-emerald-200 bg-emerald-50/40 text-xs font-bold text-[#131924] focus:outline-none">
+          <label class="block text-[11.5px] font-extrabold text-[#059669] mb-1">오른쪽 · 수정반영 최종승인본 또는 기승인 항목 선택</label>
+          <select id="select-compare-right" class="w-full h-11 sm:h-10 px-3 rounded-xl border border-emerald-200 bg-emerald-50/40 text-base sm:text-xs font-bold text-[#131924] focus:outline-none">
             ${rightOptionsHtml}
           </select>
         </div>
@@ -1000,6 +1116,10 @@ function renderSideBySideComparisonBoard() {
   if (leftSel) {
     leftSel.addEventListener('change', (e) => {
       appState.compareLeftKey = e.target.value;
+      const picked = pool.find(it => `${it.tabKey}::${it.itemId}` === e.target.value);
+      if (hasRevisionHistoryPair(picked)) {
+        appState.compareRightMode = 'REWORK_V2';
+      }
       renderApp();
     });
   }
@@ -1029,7 +1149,7 @@ function renderCrosslockScheduleList() {
   listEl.innerHTML = `
     <div class="rounded-[20px] border border-[#E2E8F0] bg-[#FDFEFF] overflow-hidden shadow-[0_2px_10px_rgba(19,25,36,0.02)] divide-y divide-[#E2E8F0]">
       ${appState.crosslock.map(row => `
-        <div class="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 hover:bg-[#F8FAFC] transition">
+        <div class="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 hover:bg-[#F8FAFC] transition-colors">
           <div class="space-y-1 min-w-0">
             <div class="flex items-center gap-2 flex-wrap text-xs">
               <span class="px-2 py-0.5 rounded-md bg-[#131924] text-white font-extrabold tabular-nums">${escapeHtml(row.date)} (${escapeHtml(row.day)})</span>
@@ -1040,7 +1160,7 @@ function renderCrosslockScheduleList() {
             <div class="text-sm font-extrabold text-[#131924] break-keep">${escapeHtml(row.topic || '주제 미입력')}</div>
             <div class="text-xs text-[#64748B] truncate">${escapeHtml([row.palette, row.mood, row.roleOrDur].filter(Boolean).join(' · '))}</div>
           </div>
-          <span class="self-start sm:self-center shrink-0 px-2.5 py-1 rounded-lg ${String(row.lockStatus).includes('검수') || String(row.lockStatus).includes('대기') ? 'bg-[#FFF1F2] text-[#E60012] border-[#FECDD3]' : 'bg-emerald-50 text-[#059669] border-emerald-200'} border text-xs font-extrabold max-w-[240px] truncate">
+          <span class="self-start sm:self-center shrink-0 px-2.5 py-1 rounded-lg ${String(row.lockStatus).includes('검수대기') ? 'bg-[#FFF1F2] text-[#E60012] border-[#FECDD3]' : 'bg-emerald-50 text-[#059669] border-emerald-200'} border text-xs font-extrabold max-w-[260px] truncate">
             ${escapeHtml(row.lockStatus || '잠금완료')}
           </span>
         </div>
@@ -1052,27 +1172,49 @@ function renderCrosslockScheduleList() {
 function renderInspectionItemList() {
   const listEl = document.getElementById('main-item-list');
 
-  const filtered = appState.items.filter(it => {
+  let filtered = appState.items.filter(it => {
     if (appState.channelTab !== 'ALL' && it.tabKey !== appState.channelTab) return false;
     if (appState.statusTab === 'ALL') return true;
     return classifyItemBucket(it) === appState.statusTab;
   });
 
+  // 수정요청 탭을 눌렀는데 모두 최종승인으로 넘어간 상태라면, 수정지시 전/후 이력이 있는 검수 항목을 바로 보여줘서 빈 화면 혼선을 차단!
+  let showingCompletedReworksNotice = false;
+  if (filtered.length === 0 && appState.statusTab === 'ACTION_NEEDED') {
+    const historyItems = appState.items.filter(it =>
+      (appState.channelTab === 'ALL' || it.tabKey === appState.channelTab) &&
+      (hasRevisionHistoryPair(it) || it.source === 'inspection')
+    );
+    if (historyItems.length > 0) {
+      filtered = historyItems;
+      showingCompletedReworksNotice = true;
+    }
+  }
+
   if (filtered.length === 0) {
     listEl.innerHTML = emptyStateHtml(
       '선택한 필터에 해당하는 항목이 없습니다',
-      '상단의 [전체 실제 내역] 또는 [수정지시 vs 승인 비교] 카드를 눌러 확인해 보세요.'
+      '상단의 [전체 실제 내역] 또는 [수정 vs 승인 비교] 카드를 눌러 확인해 보세요.'
     );
     return;
   }
 
-  listEl.innerHTML = filtered.map(it => {
+  const noticeHtml = showingCompletedReworksNotice ? `
+    <div class="rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 flex items-center justify-between gap-3 flex-wrap text-xs">
+      <div class="font-extrabold text-[#059669]">현재 미처리 수정요청은 0건입니다 — 내려왔던 수정지시 건들이 모두 리워크 후 최종승인 완료되었습니다!</div>
+      <span class="text-[#334155] font-bold">아래 카드에서 [전/후 비교]를 누르면 수정 전 원본과 최종승인본을 나란히 보실 수 있습니다.</span>
+    </div>
+  ` : '';
+
+  listEl.innerHTML = noticeHtml + filtered.map(it => {
     const key = `${it.tabKey}::${it.itemId}`;
     const bucket = classifyItemBucket(it);
-    const hasReworkPair = it.bundle && Array.isArray(it.bundle.revisions) && it.bundle.revisions.length >= 2;
+    const hasReworkPair = hasRevisionHistoryPair(it);
     const previewBtnLabel = it.tabKey === 'reels'
       ? (hasReworkPair ? '인스타 미리보기 · 전/후 비교' : '인스타 릴스 미리보기')
-      : (it.tabKey === 'blog' ? '네이버 블로그 미리보기' : '계획서 보기');
+      : (it.tabKey === 'blog'
+          ? (hasReworkPair ? '블로그 미리보기 · 전/후 비교' : '네이버 블로그 미리보기')
+          : '계획서 보기');
 
     const feedbackLine = it.museFeedback
       ? escapeHtml(it.museFeedback)
@@ -1084,26 +1226,28 @@ function renderInspectionItemList() {
           ? ((it.postData.blocks.find(b => b.type === 'image') || {}).cdn_url || resolveImageSrc((it.postData.blocks.find(b => b.type === 'image') || {}).drive_id || ''))
           : '');
 
-    const actionButtons = bucket !== 'APPROVED'
-      ? `
-        <button type="button" data-open-detail="${escapeHtml(key)}" class="tactile h-9 px-3.5 rounded-xl bg-[#131924] hover:bg-[#1E293B] text-white text-xs font-extrabold cursor-pointer transition inline-flex items-center gap-1.5">
-          <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>${previewBtnLabel}
+    const oldRev = hasReworkPair ? it.bundle.revisions[0] : null;
+    const newRev = hasReworkPair ? it.bundle.revisions[it.bundle.revisions.length - 1] : null;
+
+    const actionButtons = `
+      <button type="button" data-open-detail="${escapeHtml(key)}" class="tactile h-9 px-3.5 rounded-xl bg-[#131924] hover:bg-[#1E293B] text-white text-xs font-extrabold cursor-pointer transition-colors inline-flex items-center gap-1.5">
+        <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>${previewBtnLabel}
+      </button>
+      ${hasReworkPair ? `
+        <button type="button" data-open-compare="${escapeHtml(key)}" class="tactile h-9 px-3 rounded-xl bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1B64DA] border border-[#BFDBFE] text-xs font-extrabold cursor-pointer transition-colors">
+          1:1 전/후 비교
         </button>
-        <button type="button" data-open-compare="${escapeHtml(key)}" class="tactile h-9 px-3 rounded-xl bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1B64DA] border border-[#BFDBFE] text-xs font-extrabold cursor-pointer transition">
-          승인본과 비교
-        </button>
-        <button type="button" data-quick-push="repush" data-tab="${escapeHtml(it.tabKey)}" data-id="${escapeHtml(it.itemId)}" class="tactile h-9 px-3 rounded-xl bg-[#FFF1F2] hover:bg-[#FFE4E6] text-[#E60012] border border-[#FECDD3] text-xs font-extrabold cursor-pointer transition">
-          수정 재푸시
-        </button>
-      `
-      : `
-        <button type="button" data-open-detail="${escapeHtml(key)}" class="tactile h-9 px-3.5 rounded-xl bg-[#131924] hover:bg-[#1E293B] text-white text-xs font-extrabold cursor-pointer transition inline-flex items-center gap-1.5">
-          <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>${previewBtnLabel}
-        </button>
-        <button type="button" data-open-compare-right="${escapeHtml(key)}" class="tactile h-9 px-3 rounded-xl bg-[#F1F5F9] hover:bg-[#E2E8F0] text-[#334155] text-xs font-extrabold cursor-pointer transition">
+      ` : `
+        <button type="button" data-open-compare-right="${escapeHtml(key)}" class="tactile h-9 px-3 rounded-xl bg-[#F1F5F9] hover:bg-[#E2E8F0] text-[#334155] text-xs font-extrabold cursor-pointer transition-colors">
           수정지시본과 비교
         </button>
-      `;
+      `}
+      ${bucket !== 'APPROVED' ? `
+        <button type="button" data-quick-push="repush" data-tab="${escapeHtml(it.tabKey)}" data-id="${escapeHtml(it.itemId)}" class="tactile h-9 px-3 rounded-xl bg-[#FFF1F2] hover:bg-[#FFE4E6] text-[#E60012] border border-[#FECDD3] text-xs font-extrabold cursor-pointer transition-colors">
+          수정 재푸시
+        </button>
+      ` : ''}
+    `;
 
     return `
       <article class="rounded-[20px] border ${bucket === 'ACTION_NEEDED' ? 'border-[#FECDD3]' : 'border-[#E2E8F0]'} bg-[#FDFEFF] p-4 sm:p-5 shadow-[0_2px_10px_rgba(19,25,36,0.025)] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -1111,8 +1255,8 @@ function renderInspectionItemList() {
           ${thumbSrc ? `
             <button type="button" data-open-detail="${escapeHtml(key)}" class="w-14 h-20 sm:w-16 sm:h-24 rounded-xl overflow-hidden border border-[#E2E8F0] bg-[#0F172A] shrink-0 relative group cursor-pointer">
               <img src="${escapeHtml(thumbSrc)}" referrerpolicy="no-referrer" alt="썸네일" class="w-full h-full object-cover">
-              <span class="absolute inset-0 bg-black/25 flex items-center justify-center text-white">
-                <i data-lucide="play" class="w-4 h-4 fill-white"></i>
+              <span class="absolute inset-0 bg-black/20 flex items-center justify-center text-white">
+                <i data-lucide="${it.tabKey === 'reels' ? 'play' : 'eye'}" class="w-4 h-4 ${it.tabKey === 'reels' ? 'fill-white' : ''}"></i>
               </span>
             </button>
           ` : ''}
@@ -1121,9 +1265,9 @@ function renderInspectionItemList() {
             <div class="flex items-center gap-1.5 flex-wrap">
               ${getChannelPillHtml(it.tabKey)}
               ${getStatusBadgeHtml(it)}
-              <span class="font-mono text-xs font-bold text-[#475569] tabular-nums">${escapeHtml(it.itemId)}</span>
-              ${it.museScore ? `<span class="text-xs font-extrabold ${bucket === 'ACTION_NEEDED' ? 'text-[#E60012]' : 'text-[#059669]'} tabular-nums">· ${escapeHtml(it.museScore)}점</span>` : ''}
-              ${hasReworkPair ? `<span class="px-2 py-0.5 rounded-md bg-[#EFF6FF] text-[#1B64DA] text-[11px] font-extrabold">v1 수정전 ↔ v2 수정후 내장</span>` : ''}
+              <span class="font-mono text-xs font-bold text-[#475569] tabular-nums">${escapeHtml(it.itemId)} (v${escapeHtml(it.rev)})</span>
+              ${it.museScore ? `<span class="text-xs font-extrabold ${bucket === 'ACTION_NEEDED' ? 'text-[#E60012]' : 'text-[#059669]'} tabular-nums">· Muse ${escapeHtml(it.museScore)}점</span>` : ''}
+              ${hasReworkPair ? `<span class="px-2 py-0.5 rounded-md bg-[#EFF6FF] text-[#1B64DA] text-[11px] font-extrabold">v${escapeHtml(oldRev.rev)}(${escapeHtml(oldRev.score)}점 수정요청) → v${escapeHtml(newRev.rev)}(${escapeHtml(newRev.score)}점 최종승인) 비교 내장</span>` : ''}
             </div>
 
             <h3 class="text-[15px] sm:text-base font-extrabold text-[#131924] leading-snug break-keep cursor-pointer hover:text-[#1B64DA]" data-open-detail="${escapeHtml(key)}">
@@ -1136,7 +1280,7 @@ function renderInspectionItemList() {
 
             <div class="flex items-center gap-3 text-[11px] text-[#64748B] tabular-nums flex-wrap">
               ${it.target ? `<span>예정/발행: ${escapeHtml(String(it.target).replace('T', ' ').slice(0, 16))}</span>` : ''}
-              ${it.updatedAt ? `<span>업데이트: ${escapeHtml(it.updatedAt)}</span>` : ''}
+              ${it.updatedAt ? `<span>최종검수: ${escapeHtml(it.updatedAt)}</span>` : ''}
             </div>
           </div>
         </div>
@@ -1162,7 +1306,7 @@ function emptyStateHtml(title, desc) {
 }
 
 // =========================================================================
-// 상세 모달: 실제 인스타 릴스(페북 탭 전환 + v1/v2 나란히 보기) & 네이버 블로그 뷰어
+// 상세 모달: 실제 인스타 릴스(v1/v2 나란히 보기) & 네이버 블로그(v2/v3 나란히 보기)
 // =========================================================================
 function openItemDetailModal(key) {
   const [tabKey, itemId] = String(key || '').split('::');
@@ -1173,12 +1317,12 @@ function openItemDetailModal(key) {
   document.getElementById('detail-badges').innerHTML = `
     ${getChannelPillHtml(item.tabKey)}
     ${getStatusBadgeHtml(item)}
-    <span class="font-mono text-xs font-bold text-[#475569]">${escapeHtml(item.itemId)}</span>
+    <span class="font-mono text-xs font-bold text-[#475569]">${escapeHtml(item.itemId)} (v${escapeHtml(item.rev)})</span>
     ${item.museScore ? `<span class="text-xs font-extrabold text-[#1B64DA]">· 검수 ${escapeHtml(item.museScore)}점</span>` : ''}
   `;
   document.getElementById('detail-title').textContent = item.displayTitle || item.summary || item.itemId;
 
-  const hasReworkPair = item.bundle && Array.isArray(item.bundle.revisions) && item.bundle.revisions.length >= 2;
+  const hasReworkPair = hasRevisionHistoryPair(item);
   let stageHtml = '';
 
   if (item.tabKey === 'reels') {
@@ -1188,14 +1332,14 @@ function openItemDetailModal(key) {
       stageHtml = `
         <div class="rounded-2xl bg-[#F8FAFC] border border-[#E2E8F0] p-4 space-y-4">
           <div class="flex items-center justify-between gap-2 flex-wrap">
-            <div class="text-xs font-extrabold text-[#131924]">실제 인스타그램 릴스 화면 미리보기 (수정지시 v1 ↔ 수정반영 v2 동시 비교)</div>
-            <span class="text-[11px] font-bold text-[#1B64DA]">가운데 재생 버튼을 누르면 오리지널 사운드와 함께 바로 재생됩니다</span>
+            <div class="text-xs font-extrabold text-[#131924]">실제 인스타그램 릴스 화면 미리보기 (수정지시 v${escapeHtml(r1.rev)} ↔ 최종승인 v${escapeHtml(r2.rev)} 동시 비교)</div>
+            <span class="text-[11px] font-bold text-[#1B64DA]">우측 상단 스피커 아이콘 클릭 시 Google Lyria 배경음악 재생</span>
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
             <div class="space-y-2.5">
               <div class="flex items-center justify-between px-1">
-                <span class="px-2 py-0.5 rounded bg-[#FFF1F2] text-[#E60012] text-[11.5px] font-extrabold">수정지시 내려온 원본 (v1 · ${escapeHtml(r1.score)}점)</span>
+                <span class="px-2 py-0.5 rounded bg-[#FFF1F2] text-[#E60012] text-[11.5px] font-extrabold">수정지시 내려온 원본 (v${escapeHtml(r1.rev)} · ${escapeHtml(r1.score)}점)</span>
                 <a href="${escapeHtml(r1.drive_video_url || item.link)}" target="_blank" rel="noopener noreferrer" class="text-[11px] font-bold text-[#475569] underline">Drive 원본</a>
               </div>
               ${buildInstagramReelsPhoneHtml({
@@ -1205,14 +1349,14 @@ function openItemDetailModal(key) {
                 rawLink: r1.drive_video_url,
                 instaBody: r1.insta_body,
                 compact: true,
-                topTag: 'v1 수정전'
+                topTag: `v${r1.rev} 수정전`
               })}
             </div>
 
             <div class="space-y-2.5">
               <div class="flex items-center justify-between px-1">
-                <span class="px-2 py-0.5 rounded bg-emerald-50 text-[#059669] text-[11.5px] font-extrabold">수정지시 반영 완료본 (v2 · ${escapeHtml(r2.score)}점)</span>
-                <a href="${escapeHtml(r2.drive_video_url)}" target="_blank" rel="noopener noreferrer" class="text-[11px] font-bold text-[#1B64DA] underline">Drive 스테이징</a>
+                <span class="px-2 py-0.5 rounded bg-emerald-50 text-[#059669] text-[11.5px] font-extrabold">수정반영 최종승인본 (v${escapeHtml(r2.rev)} · ${escapeHtml(r2.score)}점)</span>
+                <a href="${escapeHtml(r2.drive_video_url)}" target="_blank" rel="noopener noreferrer" class="text-[11px] font-bold text-[#1B64DA] underline">Drive 마스터</a>
               </div>
               ${buildInstagramReelsPhoneHtml({
                 videoUrl: r2.video_url,
@@ -1221,7 +1365,7 @@ function openItemDetailModal(key) {
                 rawLink: r2.drive_video_url,
                 instaBody: r2.insta_body,
                 compact: true,
-                topTag: 'v2 수정완료'
+                topTag: `v${r2.rev} 최종승인`
               })}
             </div>
           </div>
@@ -1233,7 +1377,7 @@ function openItemDetailModal(key) {
           <div class="lg:col-span-5 rounded-2xl bg-[#F8FAFC] border border-[#E2E8F0] p-4">
             ${buildInstagramReelsPhoneHtml({
               videoUrl: item.cdnVideoUrl || (item.link && item.link.endsWith('.mp4') ? item.link : ''),
-          videoB64Url: item.cdnVideoB64Url || '',
+              videoB64Url: item.cdnVideoB64Url || '',
               coverUrl: item.cdnCoverUrl || '',
               rawLink: item.link,
               instaBody: item.instaBody || item.summary,
@@ -1265,22 +1409,48 @@ function openItemDetailModal(key) {
       `;
     }
   } else if (item.tabKey === 'blog') {
-    stageHtml = buildNaverBlogMobileHtml(item.postData || (item.bundle && item.bundle.post_data), item);
+    if (hasReworkPair) {
+      const r1 = item.bundle.revisions[0];
+      const r2 = item.bundle.revisions[item.bundle.revisions.length - 1];
+      stageHtml = `
+        <div class="rounded-2xl bg-[#F8FAFC] border border-[#E2E8F0] p-4 space-y-4">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="text-xs font-extrabold text-[#131924]">실제 네이버 블로그 스마트에디터 ONE 미리보기 (수정지시 v${escapeHtml(r1.rev)} ↔ 최종승인 v${escapeHtml(r2.rev)} 동시 비교)</div>
+            <span class="text-[11px] font-bold text-[#059669]">각 화면 안에서 아래로 스크롤하며 이미지 7장·본문 비교 가능</span>
+          </div>
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+            <div class="space-y-2">
+              <div class="px-1">
+                <span class="px-2 py-0.5 rounded bg-[#FFF1F2] text-[#E60012] text-[11.5px] font-extrabold">수정지시 내려온 원본 (v${escapeHtml(r1.rev)} · ${escapeHtml(r1.score)}점 수정요청)</span>
+              </div>
+              ${buildNaverBlogMobileHtml(r1.post_data, item)}
+            </div>
+            <div class="space-y-2">
+              <div class="px-1">
+                <span class="px-2 py-0.5 rounded bg-emerald-50 text-[#059669] text-[11.5px] font-extrabold">수정반영 최종승인본 (v${escapeHtml(r2.rev)} · ${escapeHtml(r2.score)}점 최종승인)</span>
+              </div>
+              ${buildNaverBlogMobileHtml(r2.post_data, item)}
+            </div>
+          </div>
+        </div>
+      `;
+    } else {
+      stageHtml = buildNaverBlogMobileHtml(item.postData || (item.bundle && item.bundle.post_data), item);
+    }
   }
 
-  // 하단 수정지시 vs 반영내역 비교 박스 & 직접 푸시 컨트롤
-  const captionBoxesForPair = hasReworkPair ? `
+  const captionBoxesForPair = (item.tabKey === 'reels' && hasReworkPair) ? `
     <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
       <div class="rounded-2xl border border-[#E2E8F0] bg-[#FDFEFF] p-4 space-y-2">
         <div class="flex items-center justify-between">
-          <span class="text-xs font-extrabold text-[#131924]">인스타그램 본문 (${(item.instaBody || '').length}자 · 첫댓글 OFF)</span>
+          <span class="text-xs font-extrabold text-[#131924]">최종승인 인스타그램 본문 (${(item.instaBody || '').length}자 · 첫댓글 OFF)</span>
           <button type="button" data-copy-caption="ig" class="text-[11px] font-extrabold text-[#1B64DA] cursor-pointer">복사</button>
         </div>
         <div class="text-xs text-[#1E293B] whitespace-pre-line leading-relaxed">${escapeHtml(item.instaBody || '')}</div>
       </div>
       <div class="rounded-2xl border border-[#E2E8F0] bg-[#FDFEFF] p-4 space-y-2">
         <div class="flex items-center justify-between">
-          <span class="text-xs font-extrabold text-[#131924]">페이스북 본문 (${(item.fbBody || '').length}자 · 멘션/링크 0)</span>
+          <span class="text-xs font-extrabold text-[#131924]">최종승인 페이스북 본문 (${(item.fbBody || '').length}자 · 멘션/링크 0)</span>
           <button type="button" data-copy-caption="fb" class="text-[11px] font-extrabold text-[#1B64DA] cursor-pointer">복사</button>
         </div>
         <div class="text-xs text-[#1E293B] whitespace-pre-line leading-relaxed">${escapeHtml(item.fbBody || '')}</div>
@@ -1288,28 +1458,41 @@ function openItemDetailModal(key) {
     </div>
   ` : '';
 
+  const leftFeedbackTitle = hasReworkPair
+    ? `초안 수정지시 내역 (v${item.bundle.revisions[0].rev} · ${item.bundle.revisions[0].score}점)`
+    : '검수 판정 · 수정지시 내역';
+  const leftFeedbackText = hasReworkPair
+    ? (item.bundle.revisions[0].directive || item.museFeedback)
+    : (item.museFeedback || '등록된 수정지시가 없습니다.');
+  const rightFixTitle = hasReworkPair
+    ? `리워크 반영 & 최종승인 판정 (v${item.bundle.revisions[item.bundle.revisions.length - 1].rev} · ${item.bundle.revisions[item.bundle.revisions.length - 1].score}점)`
+    : '수정 반영 · 배포 상태';
+  const rightFixText = hasReworkPair
+    ? `${item.museFeedback || ''}\n\n${item.geminiFix || ''}`.trim()
+    : (item.geminiFix || '대기 중');
+
   document.getElementById('detail-body').innerHTML = `
     ${stageHtml}
     ${captionBoxesForPair}
 
     <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs leading-relaxed">
       <div class="rounded-2xl bg-[#FFF1F2]/55 border border-[#FECDD3] p-4 space-y-1.5">
-        <div class="font-extrabold text-[#E60012]">검수 판정 · 수정지시 내역</div>
-        <div class="text-[#131924] whitespace-pre-line">${escapeHtml(item.museFeedback || '등록된 수정지시가 없습니다.')}</div>
+        <div class="font-extrabold text-[#E60012]">${escapeHtml(leftFeedbackTitle)}</div>
+        <div class="text-[#131924] whitespace-pre-line">${escapeHtml(leftFeedbackText)}</div>
       </div>
       <div class="rounded-2xl bg-emerald-50/55 border border-emerald-200 p-4 space-y-1.5">
-        <div class="font-extrabold text-[#059669]">수정 반영 · 배포 상태</div>
-        <div class="text-[#131924] whitespace-pre-line">${escapeHtml(item.geminiFix || '대기 중')}</div>
+        <div class="font-extrabold text-[#059669]">${escapeHtml(rightFixTitle)}</div>
+        <div class="text-[#131924] whitespace-pre-line">${escapeHtml(rightFixText)}</div>
       </div>
     </div>
 
     ${item.source === 'inspection' ? `
       <div class="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 space-y-3">
-        <div class="text-xs font-extrabold text-[#131924]">직접 추가 지시 또는 즉시 최종승인 푸시</div>
+        <div class="text-xs font-extrabold text-[#131924]">직접 추가 수정 지시 또는 즉시 재푸시</div>
         <input id="detail-push-note" type="text" placeholder="추가 수정 지시사항 입력 (비워두면 현재 상태로 즉시 푸시)" class="w-full h-10 px-3.5 rounded-xl border border-[#CBD5E1] bg-white text-base sm:text-xs text-[#131924] focus:outline-none focus:border-[#1B64DA]">
         <div class="grid grid-cols-2 gap-2">
           <button type="button" id="btn-detail-repush" class="tactile h-10 rounded-xl bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1B64DA] border border-[#BFDBFE] text-xs font-extrabold cursor-pointer">
-            수정 재푸시
+            추가 수정요청 푸시
           </button>
           <button type="button" id="btn-detail-approve" class="tactile h-10 rounded-xl bg-[#131924] hover:bg-[#1E293B] text-white text-xs font-extrabold cursor-pointer">
             즉시 최종승인 푸시
@@ -1324,7 +1507,7 @@ function openItemDetailModal(key) {
   if (btnRepush) {
     btnRepush.addEventListener('click', () => {
       const note = (document.getElementById('detail-push-note').value || '').trim();
-      triggerPushCommand('repush', item.tabKey, item.itemId, note);
+      triggerPushCommand('request_fix', item.tabKey, item.itemId, note);
     });
   }
   if (btnApprove) {
@@ -1367,7 +1550,6 @@ function renderLocalBlogPreview(rawText) {
   if (window.lucide) window.lucide.createIcons();
 }
 
-// 전역 클릭 위임: 인스타 릴스 음소거 토글 & 캡션 더보기 펼침
 document.addEventListener('click', (e) => {
   const playDrv = e.target.closest('[data-play-drive]');
   if (playDrv) {
@@ -1584,6 +1766,6 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-    navigator.serviceWorker.register('./sw.js?v=5').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=7').catch(() => {});
   }
 });

@@ -1,7 +1,7 @@
 // ============================================================================
-// 롯데하이마트 경기광주점 Gemini ↔ Muse 교차검수 통합 브릿지 (Apps Script V2.0)
+// 롯데하이마트 경기광주점 Gemini ↔ Muse 교차검수 통합 브릿지 (Apps Script V3.0)
 // 1) 5분 주기 자동 Gmail 신호 발송기 (기존 기능 100% 유지)
-// 2) GitHub 배포 웹앱(himart-content-studio) 실시간 시트 조회 & 원클릭 재푸시/강제승인 API
+// 2) 비공개 시트 보호 상태에서도 웹앱(himart-content-studio) 실시간 전체 조회 & 원클릭 푸시 API
 // ============================================================================
 
 var SPREADSHEET_ID = "1HTZxIKDzDhL9DwpupAwHI_n9eNU5_7kNTeihoD4xbgQ";
@@ -45,7 +45,7 @@ function scanAndSendMuseSignals() {
       var rev = String(row[2] || "1").trim();
       var status = String(row[3] || "").trim();
       var fileLink = String(row[4] || "").trim();
-      var summary = String(row[5] || "").trim();
+      var summary = String(cfg.key === "reels" ? (row[6] || row[5] || "") : (row[5] || "")).trim();
       var score = String(row[cfg.feedbackCol - 2] || "").trim();
       var feedback = String(row[cfg.feedbackCol - 1] || "").trim();
       var lastToken = String(row[cfg.tokenCol - 1] || "").trim();
@@ -76,9 +76,6 @@ function sendSignalMail_(recipient, cfg, itemId, targetInfo, rev, status, score,
   GmailApp.sendEmail(recipient, subject, body);
 }
 
-// ============================================================================
-// 웹앱(himart-content-studio) 전용 JSON API 엔드포인트 (GET & POST)
-// ============================================================================
 function jsonResponse_(obj) {
   return ContentService
     .createTextOutput(JSON.stringify(obj))
@@ -112,6 +109,10 @@ function doPost(e) {
   }
 
   var action = String(payload.action || "").trim();
+  if (action === "status") {
+    return jsonResponse_(readAllInspectionData_());
+  }
+
   var tabKey = String(payload.tabKey || "").trim();
   var itemId = String(payload.itemId || "").trim();
   var cfg = null;
@@ -149,17 +150,15 @@ function doPost(e) {
   var rev = String(rowData[2] || "1").trim();
   var curStatus = String(rowData[3] || "").trim();
   var fileLink = String(rowData[4] || "").trim();
-  var summary = String(rowData[5] || "").trim();
+  var summary = String(cfg.key === "reels" ? (rowData[6] || rowData[5] || "") : (rowData[5] || "")).trim();
   var score = String(rowData[cfg.feedbackCol - 2] || "").trim();
   var feedback = String(payload.feedback || rowData[cfg.feedbackCol - 1] || "").trim();
 
-  // 1) 미수정/미처리 상태일 때 Gemini 처리 잠금 토큰을 초기화하고 즉시 Gmail 재푸시
   if (action === "repush") {
     var pushStatus = (curStatus === "검수대기" || curStatus === "검수중") ? "수정요청" : curStatus;
     if (payload.forceStatus) pushStatus = String(payload.forceStatus).trim();
-    if (payload.feedback) sheet.getRange(targetRowNum, cfg.feedbackCol).setValue(feedback);
+    if (payload.feedback) sheet.getRange(targetRowNum, cfg.feedbackCol - 1).setValue(feedback);
     sheet.getRange(targetRowNum, 4).setValue(pushStatus);
-    // Gemini처리토큰(handledCol)을 비워서 Gemini 이메일 트리거가 중복 차단 없이 즉시 다시 실행되게 함
     sheet.getRange(targetRowNum, cfg.handledCol).setValue("");
     var token = itemId + ":v" + rev + ":" + pushStatus;
     sheet.getRange(targetRowNum, cfg.tokenCol).setValue(token);
@@ -173,10 +172,9 @@ function doPost(e) {
     });
   }
 
-  // 2) 웹앱에서 사용자 직접 최종승인 또는 수정요청 푸시
   if (action === "force_approve" || action === "request_fix") {
     var nextStatus = (action === "force_approve") ? "최종승인" : "수정요청";
-    if (feedback) sheet.getRange(targetRowNum, cfg.feedbackCol).setValue(feedback);
+    if (feedback) sheet.getRange(targetRowNum, cfg.feedbackCol - 1).setValue(feedback);
     sheet.getRange(targetRowNum, 4).setValue(nextStatus);
     sheet.getRange(targetRowNum, cfg.handledCol).setValue("");
     var nextToken = itemId + ":v" + rev + ":" + nextStatus;
@@ -196,45 +194,25 @@ function doPost(e) {
 
 function readAllInspectionData_() {
   var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
-  var result = { ok: true, fetchedAt: Utilities.formatDate(new Date(), "Asia/Seoul", "yyyy-MM-dd HH:mm:ss"), tabs: {}, crosslock: [] };
+  var result = {
+    ok: true,
+    fetchedAt: Utilities.formatDate(new Date(), "Asia/Seoul", "yyyy-MM-dd HH:mm:ss"),
+    inspection: { plan: [], reels: [], blog: [] },
+    reels_queue_recent: [],
+    blog_history_recent: [],
+    crosslock: []
+  };
 
   for (var c = 0; c < SHEET_CONFIGS.length; c++) {
     var cfg = SHEET_CONFIGS[c];
     var sheet = ss.getSheetByName(cfg.name);
-    var items = [];
     if (sheet && sheet.getLastRow() >= 2) {
       var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getDisplayValues();
       for (var r = 0; r < rows.length; r++) {
-        var row = rows[r];
-        if (!String(row[0] || "").trim()) continue;
-        var itemId = String(row[0]).trim();
-        var rev = String(row[2] || "1").trim();
-        var status = String(row[3] || "").trim();
-        var notifiedToken = String(row[cfg.tokenCol - 1] || "").trim();
-        var handledToken = String(row[cfg.handledCol - 1] || "").trim();
-        var expectedToken = itemId + ":v" + rev + ":" + status;
-        var needsGeminiAction = (status === "수정요청" || status === "최종승인") && (handledToken !== expectedToken);
-
-        items.push({
-          tabKey: cfg.key,
-          itemId: itemId,
-          target: row[1],
-          rev: rev,
-          status: status,
-          link: row[4],
-          extraLink: cfg.key === "reels" ? row[5] : "",
-          summary: cfg.key === "reels" ? row[6] : row[5],
-          museScore: row[cfg.feedbackCol - 2],
-          museFeedback: row[cfg.feedbackCol - 1],
-          geminiFix: row[cfg.feedbackCol],
-          notifiedToken: notifiedToken,
-          handledToken: handledToken,
-          needsGeminiAction: needsGeminiAction,
-          updatedAt: row[cfg.updatedCol - 1]
-        });
+        if (!String(rows[r][0] || "").trim()) continue;
+        result.inspection[cfg.key].push(rows[r]);
       }
     }
-    result.tabs[cfg.key] = items;
   }
 
   try {
@@ -243,9 +221,10 @@ function readAllInspectionData_() {
     if (lockSheet && lockSheet.getLastRow() >= 9) {
       var lockRows = lockSheet.getRange(9, 1, lockSheet.getLastRow() - 8, 11).getDisplayValues();
       for (var k = 0; k < lockRows.length; k++) {
-        if (!String(lockRows[k][0] || "").trim()) continue;
+        var dt = String(lockRows[k][0] || "").trim().slice(0, 10);
+        if (!/^202\d-\d{2}-\d{2}$/.test(dt)) continue;
         result.crosslock.push({
-          date: lockRows[k][0],
+          date: dt,
           day: lockRows[k][1],
           channel: lockRows[k][2],
           time: lockRows[k][3],
@@ -259,7 +238,33 @@ function readAllInspectionData_() {
         });
       }
     }
+    var blogHistSheet = masterSs.getSheetByName("블로그_발행이력") || masterSs.getSheetByName("발행이력");
+    if (blogHistSheet && blogHistSheet.getLastRow() >= 8) {
+      var bhRows = blogHistSheet.getRange(8, 1, blogHistSheet.getLastRow() - 7, 13).getDisplayValues();
+      var validBh = [];
+      for (var b = 0; b < bhRows.length; b++) {
+        if (/^\d+$/.test(String(bhRows[b][0] || "").trim()) && String(bhRows[b][2] || "").trim()) {
+          validBh.push(bhRows[b]);
+        }
+      }
+      result.blog_history_recent = validBh.slice(-5);
+    }
   } catch (e) {}
+
+  try {
+    var rqSs = SpreadsheetApp.openById(REELS_QUEUE_ID);
+    var rqSheet = rqSs.getSheetByName("자동발송큐");
+    if (rqSheet && rqSheet.getLastRow() >= 2) {
+      var rqRows = rqSheet.getRange(2, 1, rqSheet.getLastRow() - 1, 11).getDisplayValues();
+      var validRq = [];
+      for (var q = 0; q < rqRows.length; q++) {
+        if (String(rqRows[q][2] || "").trim() === "video" && /^https:\/\//.test(String(rqRows[q][3] || "").trim()) && String(rqRows[q][8] || "").indexOf("발송완료") !== -1) {
+          validRq.push(rqRows[q]);
+        }
+      }
+      result.reels_queue_recent = validRq.slice(-5);
+    }
+  } catch (e2) {}
 
   return result;
 }
