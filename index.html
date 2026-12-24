@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="robots" content="noindex, nofollow">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>롯데하이마트 경기광주점 · 콘텐츠 검수 스튜디오 V5.0</title>
+  <title>롯데하이마트 경기광주점 · 콘텐츠 검수 스튜디오 V6.0</title>
   <meta name="theme-color" content="#FDFEFF">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,7 +13,9 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="preconnect" href="https://hangeul.pstatic.net" crossorigin>
   <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+  <link rel="stylesheet" href="https://hangeul.pstatic.net/hangeul_static/css/maru-buri.css">
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <style>
@@ -31,6 +33,9 @@
       -webkit-font-smoothing: antialiased;
       overflow-x: clip;
     }
+    .font-maruburi {
+      font-family: 'MaruBuri', 'MaruBuriRegular', Georgia, serif;
+    }
     .tabular-nums { font-variant-numeric: tabular-nums; }
     .tactile:active { transform: scale(0.985); }
     .no-scrollbar::-webkit-scrollbar { display: none; }
@@ -38,7 +43,7 @@
     .toast-enter { transform: translateY(0); opacity: 1; }
     .toast-hidden { transform: translateY(16px); opacity: 0; pointer-events: none; }
 
-    /* 9:16 릴스 프레임 — 왼쪽 검은 띠 & 중앙 플레이 버튼 가림 0% */
+    /* 9:16 릴스 프레임 — 왼쪽 검은 띠 & 중앙 플레이 버튼 가림 0%, 양쪽 동시 재생 지원 */
     .ig-phone-shell {
       width: 100%;
       max-width: 316px;
@@ -53,9 +58,8 @@
       margin: 0 auto;
       box-shadow: 0 10px 26px rgba(19, 25, 36, 0.14);
     }
-    /* 모바일에서도 최초본 vs 최종본 좌우 2열 나란히(grid-cols-2) 들어가는 컴팩트 사이즈 */
     .ig-phone-shell.side-pair {
-      max-width: 248px;
+      max-width: 256px;
       border-radius: 18px;
       border-width: 3px;
     }
@@ -70,29 +74,29 @@
       display: block;
     }
     .ig-top-gradient {
-      background: linear-gradient(180deg, rgba(0,0,0,0.58) 0%, rgba(0,0,0,0) 100%);
+      background: linear-gradient(180deg, rgba(0,0,0,0.62) 0%, rgba(0,0,0,0) 100%);
     }
     .ig-bottom-gradient {
       background: linear-gradient(0deg, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.48) 56%, rgba(0,0,0,0) 100%);
     }
 
-    /* 네이버 블로그 스마트에디터 ONE 모바일 뷰어 (모바일 좌우 2열 동시 비교 지원) */
+    /* 실제 네이버 블로그 모바일 앱(m.blog.naver.com / 스마트에디터 ONE) 1:1 프레임 */
     .naver-phone-shell {
       width: 100%;
-      max-width: 440px;
+      max-width: 480px;
       border-radius: 20px;
       background: #FFFFFF;
       border: 1px solid #E2E8F0;
       overflow: hidden;
       margin: 0 auto;
-      box-shadow: 0 6px 20px rgba(19, 25, 36, 0.05);
+      box-shadow: 0 6px 22px rgba(19, 25, 36, 0.06);
     }
     .naver-phone-shell.side-pair {
       max-width: 100%;
       border-radius: 16px;
     }
 
-    /* CDN 무관 100% 보장 모바일 양옆(좌우 2열) 그리드 */
+    /* 모바일·폴드·태블릿 100% 보장 좌우 양옆(2열) 비교 그리드 */
     .side-by-side-grid {
       display: grid !important;
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
@@ -113,15 +117,19 @@
 </head>
 <body class="min-h-screen flex flex-col">
 
-  <!-- 1. 상단 글로벌 헤더 & 5대 메인 메뉴 내비게이션 -->
+  <!-- 1. 상단 글로벌 헤더 (핸드폰 뒤로가기 연동 이전 버튼 포함) & 5대 메인 메뉴 -->
   <header class="w-full border-t-[3px] border-t-[#E60012] border-b border-b-[#E2E8F0] bg-[#FDFEFF]/95 backdrop-blur-md sticky top-0 z-40 shadow-[0_1px_8px_rgba(19,25,36,0.03)]">
     <div class="max-w-6xl mx-auto px-3 sm:px-6 pt-2 pb-1.5 flex items-center justify-between gap-2">
-      <div class="flex items-center gap-2 min-w-0">
+      <div class="flex items-center gap-1.5 min-w-0">
+        <button id="btn-nav-back" type="button" title="이전 화면으로" class="hidden tactile h-8 sm:h-9 px-2.5 rounded-xl bg-[#F1F5F9] hover:bg-[#E2E8F0] text-[#131924] border border-[#CBD5E1] items-center gap-1 text-xs font-extrabold shrink-0 cursor-pointer">
+          <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+          <span>뒤로</span>
+        </button>
         <button type="button" data-nav-view="dashboard" class="tactile h-8 sm:h-9 px-2.5 sm:px-3 rounded-xl bg-[#131924] text-white flex items-center gap-2 shrink-0 cursor-pointer">
           <span class="px-1.5 py-0.5 rounded bg-[#E60012] text-white text-[10.5px] font-black tracking-tight leading-none">HIMART</span>
-          <span class="text-xs font-extrabold tracking-tight whitespace-nowrap">콘텐츠 검수 V5</span>
+          <span class="text-xs font-extrabold tracking-tight whitespace-nowrap">콘텐츠 검수 V6</span>
         </button>
-        <span id="header-sync-badge" class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#EFF6FF] text-[#1B64DA] text-[11px] font-bold truncate max-w-[165px] sm:max-w-none">
+        <span id="header-sync-badge" class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#EFF6FF] text-[#1B64DA] text-[11px] font-bold truncate max-w-[150px] sm:max-w-none">
           <span id="header-sync-dot" class="w-1.5 h-1.5 rounded-full bg-[#1B64DA] shrink-0"></span>
           <span id="header-sync-text" class="truncate">동기화 중...</span>
         </span>
@@ -143,7 +151,7 @@
       </div>
     </div>
 
-    <!-- 5대 메인 메뉴 바: 첫 화면은 현황판만! / 주간계획 / 릴스 / 블로그 / 메타광고 -->
+    <!-- 5대 메인 메뉴 바: 현황판 / 주간계획 / 릴스 / 블로그 / 메타광고 -->
     <nav class="max-w-6xl mx-auto px-3 sm:px-6 pb-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar" aria-label="주요 메뉴">
       <button type="button" data-nav-view="dashboard" class="nav-pill tactile px-3.5 py-1.5 rounded-xl text-xs font-extrabold border whitespace-nowrap cursor-pointer transition-colors bg-[#131924] text-white border-[#131924] inline-flex items-center gap-1.5">
         <i data-lucide="layout-dashboard" class="w-3.5 h-3.5"></i>현황판
@@ -163,7 +171,7 @@
     </nav>
   </header>
 
-  <!-- 2. 메인 화면 컨테이너 (선택된 메뉴 뷰만 깔끔하게 렌더링) -->
+  <!-- 2. 메인 화면 컨테이너 -->
   <main class="flex-1 w-full flex justify-center px-3 sm:px-6 py-4 sm:py-5">
     <div id="app-stage" class="w-full max-w-6xl space-y-4"></div>
   </main>
@@ -172,9 +180,14 @@
   <div id="detail-modal" class="hidden fixed inset-0 z-50 bg-[#131924]/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-3">
     <div class="bg-[#FDFEFF] border border-[#E2E8F0] rounded-t-[22px] sm:rounded-[22px] max-w-6xl w-full max-h-[95vh] overflow-y-auto p-3.5 sm:p-5 space-y-3.5 shadow-2xl">
       <div class="flex items-start justify-between gap-2 pb-2.5 border-b border-[#E2E8F0] sticky top-0 bg-[#FDFEFF]/95 backdrop-blur-xs z-20">
-        <div class="min-w-0">
-          <div id="detail-badges" class="flex items-center gap-1.5 flex-wrap mb-1"></div>
-          <h3 id="detail-title" class="text-sm sm:text-base font-extrabold text-[#131924] leading-snug break-keep">미리보기</h3>
+        <div class="flex items-start gap-2 min-w-0">
+          <button type="button" data-modal-back="detail-modal" class="tactile mt-0.5 h-8 px-2.5 rounded-xl bg-[#F1F5F9] hover:bg-[#E2E8F0] text-[#131924] text-xs font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer">
+            <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>목록
+          </button>
+          <div class="min-w-0">
+            <div id="detail-badges" class="flex items-center gap-1.5 flex-wrap mb-1"></div>
+            <h3 id="detail-title" class="text-sm sm:text-base font-extrabold text-[#131924] leading-snug break-keep">미리보기</h3>
+          </div>
         </div>
         <button id="btn-close-detail" type="button" class="p-2 rounded-xl bg-[#F1F5F9] hover:bg-[#E2E8F0] text-[#334155] cursor-pointer shrink-0" aria-label="닫기">
           <i data-lucide="x" class="w-5 h-5"></i>
@@ -184,7 +197,7 @@
     </div>
   </div>
 
-  <!-- MODAL 2: 메타광고 신규 제작 의뢰서 작성 (Muse → Apps Script → Gmail → Gemini 메타광고 제작방 자동 신호) -->
+  <!-- MODAL 2: 메타광고 신규 제작 의뢰서 작성 -->
   <div id="meta-brief-modal" class="hidden fixed inset-0 z-50 bg-[#131924]/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="bg-[#FDFEFF] border border-[#E2E8F0] rounded-t-[22px] sm:rounded-[22px] max-w-lg w-full max-h-[92vh] overflow-y-auto p-5 space-y-4 shadow-2xl">
       <div class="flex items-start justify-between gap-3 pb-3 border-b border-[#E2E8F0]">
@@ -226,21 +239,37 @@
     </div>
   </div>
 
-  <!-- MODAL 3: 내 API (Apps Script V5.0 미디어 프록시 & 실시간 푸시) 설정 -->
+  <!-- MODAL 3: 내 API (Apps Script V6.0 드라이브 영상·원고 스트리밍 & 재푸시) 설정 -->
   <div id="sync-modal" class="hidden fixed inset-0 z-50 bg-[#131924]/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div class="bg-[#FDFEFF] border border-[#E2E8F0] rounded-t-[22px] sm:rounded-[22px] max-w-lg w-full max-h-[90vh] overflow-y-auto p-5 space-y-4 shadow-2xl">
+    <div class="bg-[#FDFEFF] border border-[#E2E8F0] rounded-t-[22px] sm:rounded-[22px] max-w-lg w-full max-h-[92vh] overflow-y-auto p-5 space-y-4 shadow-2xl">
       <div class="flex items-start justify-between gap-3 pb-3 border-b border-[#E2E8F0]">
         <div>
-          <h3 class="text-base font-extrabold text-[#131924]">내 API 연동 설정 (Apps Script V5.0)</h3>
-          <p class="text-xs text-[#4E5968] mt-0.5">아래 V5.0 코드를 구글 시트 Apps Script(`뮤즈검수`)에 붙여넣고 웹앱 URL을 연결하면, 비공개 드라이브 블로그 이미지·원고 직접 호출, 원클릭 승인/수정 지시, 메타광고 제작 의뢰 신호가 실시간 작동합니다.</p>
+          <h3 class="text-base font-extrabold text-[#131924]">내 API 연동 설정 (Apps Script V6.0)</h3>
+          <p class="text-xs text-[#4E5968] mt-0.5">V6.0 코드를 붙여넣은 뒤 편집기 상단 <strong>[▷ 실행]</strong> 버튼을 딱 1번 눌러 드라이브 읽기 권한을 허용하고 새 버전으로 배포하면, 릴스 최초본·최종본 동시 재생과 실제 네이버 블로그 미리보기가 즉시 열립니다.</p>
         </div>
         <button id="btn-close-sync" type="button" class="p-1.5 rounded-xl bg-[#F1F5F9] hover:bg-[#E2E8F0] text-[#4E5968] cursor-pointer">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
 
-      <div class="space-y-3">
-        <div>
+      <div class="space-y-2.5">
+        <div class="p-3 rounded-xl bg-[#FFFBEB] border border-[#FDE68A] text-xs text-[#92400E] space-y-1 leading-relaxed">
+          <div class="font-extrabold">★ 드라이브 블로그 원고·릴스 최초본 영상 활성화 2단계 (최초 1회)</div>
+          <div>1. 아래 <strong>[Apps Script V6.0 전체 코드 복사]</strong> 후 <strong>뮤즈검수 편집기</strong>에 붙여넣고 저장(<code>Ctrl+S</code>)</div>
+          <div>2. 편집기 상단 <strong>[▷ 실행]</strong> 버튼(<code>authorizeDriveAndMail</code>) 클릭 → 권한 <strong>[허용]</strong> 후 <strong>[배포 &gt; 배포 관리 &gt; 연필 &gt; 새 버전 &gt; 배포]</strong></div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <button id="btn-copy-gas-code" type="button" class="tactile h-10 px-3 rounded-xl bg-[#131924] hover:bg-[#1E293B] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer">
+            <i data-lucide="copy" class="w-3.5 h-3.5 text-[#60A5FA]"></i>Apps Script V6.0 코드 복사
+          </button>
+          <a href="https://script.google.com/d/1zyim4taJv0yt5LxAY0RolsQy_hvLs2AvXgFBSbyDE6XlhH3CUdTIcFBc/edit" target="_blank" rel="noopener noreferrer" class="tactile h-10 px-3 rounded-xl bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1B64DA] border border-[#BFDBFE] text-xs font-extrabold inline-flex items-center justify-center gap-1.5">
+            <span>뮤즈검수 편집기 바로 열기</span>
+            <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+          </a>
+        </div>
+
+        <div class="pt-1">
           <label for="input-bridge-url" class="block text-xs font-extrabold text-[#131924] mb-1">내 Apps Script 웹앱 API 주소 (`.../exec`)</label>
           <input id="input-bridge-url" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="w-full h-10 px-3.5 rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] text-xs text-[#131924] focus:outline-none focus:border-[#1B64DA] focus:bg-white">
         </div>
@@ -255,16 +284,13 @@
             </button>
           </div>
         </div>
-        <button id="btn-copy-gas-code" type="button" class="tactile w-full h-10 rounded-xl bg-[#131924] hover:bg-[#1E293B] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer">
-          <i data-lucide="copy" class="w-3.5 h-3.5 text-[#60A5FA]"></i>Apps Script V5.0 전체 코드 복사하기
-        </button>
       </div>
 
       <div class="pt-3 border-t border-[#E2E8F0] space-y-2">
         <div class="text-xs font-extrabold text-[#131924]">통합 시트 · 드라이브 폴더 바로가기</div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
           <a href="https://docs.google.com/spreadsheets/d/1HTZxIKDzDhL9DwpupAwHI_n9eNU5_7kNTeihoD4xbgQ/edit" target="_blank" rel="noopener noreferrer" class="p-3 rounded-xl bg-[#F8FAFC] hover:bg-[#EFF6FF] border border-[#E2E8F0] font-bold text-[#131924] flex items-center justify-between">
-            <span>교차검수 통합 대장 (V5.0)</span>
+            <span>교차검수 통합 대장</span>
             <i data-lucide="external-link" class="w-3.5 h-3.5 text-[#1B64DA]"></i>
           </a>
           <a href="https://drive.google.com/drive/folders/1iY7IVd9IwLnelBZyU8GQ8w39TDqQxbEx" target="_blank" rel="noopener noreferrer" class="p-3 rounded-xl bg-[#F8FAFC] hover:bg-[#EFF6FF] border border-[#E2E8F0] font-bold text-[#131924] flex items-center justify-between">
@@ -272,7 +298,7 @@
             <i data-lucide="external-link" class="w-3.5 h-3.5 text-[#1B64DA]"></i>
           </a>
           <a href="https://drive.google.com/drive/folders/1BWByLZpc1ZzL1odfSvdODEUwgzlQLkRU" target="_blank" rel="noopener noreferrer" class="p-3 rounded-xl bg-[#FFF1F2]/60 hover:bg-[#FFF1F2] border border-[#FECDD3] font-bold text-[#E60012] flex items-center justify-between">
-            <span>99_수정본_삭제대기 (일괄비우기)</span>
+            <span>99_수정본_삭제대기 (비우기)</span>
             <i data-lucide="trash-2" class="w-3.5 h-3.5 text-[#E60012]"></i>
           </a>
           <a href="https://docs.google.com/spreadsheets/d/1BHfwuJ7zMrWlItQGU35QZSdXAS62HRj8grDR_4fPzqs/edit" target="_blank" rel="noopener noreferrer" class="p-3 rounded-xl bg-[#F8FAFC] hover:bg-[#EFF6FF] border border-[#E2E8F0] font-bold text-[#131924] flex items-center justify-between">
@@ -317,12 +343,33 @@
     </div>
   </div>
 
+  <!-- MODAL 5: 커버 이미지(최초본 · 최종본 · 양옆 동시) 및 블로그 원본 고해상도 팝업 뷰어 -->
+  <div id="cover-lightbox-modal" class="hidden fixed inset-0 z-[60] bg-[#0B101B]/90 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
+    <div class="bg-[#131924] border border-white/15 rounded-[22px] max-w-4xl w-full max-h-[94vh] overflow-y-auto p-3.5 sm:p-5 space-y-3 shadow-2xl text-white">
+      <div class="flex items-center justify-between gap-2 pb-2.5 border-b border-white/10 sticky top-0 bg-[#131924]/95 z-10">
+        <div class="flex items-center gap-2 min-w-0">
+          <button type="button" data-modal-back="cover-lightbox-modal" class="tactile h-8 px-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer">
+            <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>이전
+          </button>
+          <h4 id="cover-lightbox-title" class="text-xs sm:text-sm font-extrabold truncate">커버 이미지 원본 보기</h4>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <div id="cover-lightbox-tabs" class="flex items-center gap-1"></div>
+          <button id="btn-close-cover-lightbox" type="button" class="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white cursor-pointer" aria-label="팝업 닫기">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+      <div id="cover-lightbox-body" class="py-1"></div>
+    </div>
+  </div>
+
   <!-- 토스트 알림 -->
-  <div id="app-toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 bg-[#131924] text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-lg transition-opacity duration-200 toast-hidden whitespace-nowrap">
+  <div id="app-toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-[70] bg-[#131924] text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-lg transition-opacity duration-200 toast-hidden max-w-[92vw] text-center">
     완료되었습니다.
   </div>
 
-  <script src="./data.js?v=9"></script>
-  <script src="./ui.js?v=9"></script>
+  <script src="./data.js?v=10"></script>
+  <script src="./ui.js?v=10"></script>
 </body>
 </html>

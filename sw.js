@@ -1,9 +1,9 @@
-const CACHE_NAME = 'himart-content-studio-v9';
+const CACHE_NAME = 'himart-content-studio-v10';
 const ASSETS = [
   './',
   './index.html',
-  './data.js?v=9',
-  './ui.js?v=9',
+  './data.js?v=10',
+  './ui.js?v=10',
   './manifest.webmanifest',
   './icon.svg'
 ];
@@ -26,7 +26,6 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  // 실시간 시트(gviz) 및 Apps Script API 프록시는 항상 네트워크 직결 (구 캐시 차단)
   if (
     url.hostname.includes('script.google.com') ||
     url.hostname.includes('googleusercontent.com') ||
