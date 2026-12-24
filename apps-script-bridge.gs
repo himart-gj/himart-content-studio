@@ -180,28 +180,63 @@ function serveDriveImageBase64_(fileIdOrUrl, maxWidth) {
   }
 }
 
-// 비공개 구글 드라이브 post_data.json 또는 폴더 내 post_data.json 즉시 읽기 API
-function serveDrivePostJson_(fileOrFolderId) {
+// 비공개 구글 드라이브 post_data.json 또는 폴더 내 post_data.json + 폴더 이미지 ID 자동 매칭 읽기 API
+function serveDrivePostJson_(fileOrFolderId, optionalFolderId) {
   var id = extractDriveId_(fileOrFolderId);
-  if (!id) return { ok: false, error: "INVALID_ID" };
+  var folderId = extractDriveId_(optionalFolderId);
+  if (!id && !folderId) return { ok: false, error: "INVALID_ID" };
   try {
     var targetFile = null;
-    try {
-      var f = DriveApp.getFileById(id);
-      if (f.getMimeType() !== "application/vnd.google-apps.folder") {
-        targetFile = f;
-      }
-    } catch (e1) {}
-
-    if (!targetFile) {
-      var folder = DriveApp.getFolderById(id);
-      var files = folder.getFilesByName("post_data.json");
+    var parentFolder = null;
+    if (id) {
+      try {
+        var f = DriveApp.getFileById(id);
+        if (f.getMimeType() !== "application/vnd.google-apps.folder") {
+          targetFile = f;
+          var parents = f.getParents();
+          if (parents.hasNext()) parentFolder = parents.next();
+        } else {
+          parentFolder = DriveApp.getFolderById(id);
+        }
+      } catch (e1) {}
+    }
+    if (!parentFolder && folderId) {
+      try { parentFolder = DriveApp.getFolderById(folderId); } catch (e2) {}
+    }
+    if (!targetFile && parentFolder) {
+      var files = parentFolder.getFilesByName("post_data.json");
       if (files.hasNext()) targetFile = files.next();
     }
     if (!targetFile) return { ok: false, error: "POST_DATA_NOT_FOUND" };
 
     var parsed = JSON.parse(targetFile.getBlob().getDataAsString("UTF-8"));
-    return { ok: true, id: id, post_data: parsed };
+    // 블록에 drive_id가 빠져 있어도 같은 드라이브 폴더 안의 이미지 파일명으로 자동 매칭 (GitHub 정적 이미지 업로드 불필요)
+    if (parentFolder && parsed && Array.isArray(parsed.blocks)) {
+      var needFolderScan = parsed.blocks.some(function(b) {
+        return b && b.type === "image" && !extractDriveId_(b.drive_id || b.url || b.view_url || "");
+      });
+      if (needFolderScan) {
+        var imgMap = {};
+        var allFiles = parentFolder.getFiles();
+        while (allFiles.hasNext()) {
+          var cf = allFiles.next();
+          var mt = String(cf.getMimeType() || "");
+          if (mt.indexOf("image/") === 0) {
+            imgMap[cf.getName()] = cf.getId();
+          }
+        }
+        for (var bi = 0; bi < parsed.blocks.length; bi++) {
+          var blk = parsed.blocks[bi];
+          if (!blk || blk.type !== "image") continue;
+          if (extractDriveId_(blk.drive_id || blk.url || blk.view_url || "")) continue;
+          var rawName = String(blk.file_name || blk.src || "").split("/").pop();
+          if (rawName && imgMap[rawName]) {
+            blk.drive_id = imgMap[rawName];
+          }
+        }
+      }
+    }
+    return { ok: true, id: id || folderId, post_data: parsed };
   } catch (err) {
     return { ok: false, error: String(err) };
   }
@@ -231,7 +266,7 @@ function doGet(e) {
     return jsonResponse_({ ok: true, images: map });
   }
   if (action === "post_json") {
-    return jsonResponse_(serveDrivePostJson_(params.id || params.url || ""));
+    return jsonResponse_(serveDrivePostJson_(params.id || params.url || "", params.folder || ""));
   }
   return jsonResponse_({ ok: false, error: "UNKNOWN_ACTION" });
 }
@@ -250,7 +285,7 @@ function doPost(e) {
 
   var action = String(payload.action || "").trim();
   if (action === "status") return jsonResponse_(readAllInspectionData_());
-  if (action === "post_json") return jsonResponse_(serveDrivePostJson_(payload.id || payload.url || ""));
+  if (action === "post_json") return jsonResponse_(serveDrivePostJson_(payload.id || payload.url || "", payload.folder || ""));
   if (action === "batch_media_b64") {
     var idList = Array.isArray(payload.ids) ? payload.ids.slice(0, 12) : [];
     var outMap = {};
