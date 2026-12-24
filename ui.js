@@ -1,5 +1,5 @@
 // ============================================================================
-// 롯데하이마트 경기광주점 · 콘텐츠 검수 & 메타광고 스튜디오 V6.1 Turbo
+// 롯데하이마트 경기광주점 · 콘텐츠 검수 & 메타광고 스튜디오 V6.2 Multi-Creative Turbo
 // 1) 초고속 로딩(5배 향상): 시트 0.4초 선표시 + post_pair_json 단일 왕복 + 구글 CDN 이미지 병렬 직결(14장 직렬 Base64 병목 제거) + 백그라운드 프리패치
 // 2) 새 작업 혼선 0% 격리: versionSignature(항목ID + rev + updatedAt + 파일ID) 기반 캐시로 신규 작업·수정본(v2, v3...) 등록 시 옛 캐시 자동 폐기
 // 3) 릴스 최초본 & 최종본 양쪽 <video> 동시 고속 재생 (직접 스트리밍 우선 + 필요 시 자동 Blob 폴백) + 커버 원본 팝업
@@ -285,9 +285,9 @@ window.handleDriveImgFallback = async function(imgEl, driveId) {
 };
 
 // 직접 스트리밍 URL이 브라우저 정책으로 막힐 경우에만 즉시 Base64 Blob 스트리밍으로 자동 전환 (100% 무결성 보장)
-window.handleReelVideoFallback = async function(videoEl, itemKey, verKind) {
+window.handleReelVideoFallback = async function(videoEl, itemKey, verKind, explicitDriveId) {
   if (!videoEl || !itemKey) return;
-  const fbKey = `${itemKey}::${verKind}`;
+  const fbKey = `${itemKey}::${verKind}::${explicitDriveId || ''}`;
   if (appState.videoFallbackTried[fbKey]) return;
   appState.videoFallbackTried[fbKey] = true;
 
@@ -295,9 +295,9 @@ window.handleReelVideoFallback = async function(videoEl, itemKey, verKind) {
   const item = appState.items.find(x => x.tabKey === tk && x.itemId === iid);
   if (!item || !appState.bridgeUrl) return;
   const verObj = verKind === 'final' ? item.finalVer : item.initialVer;
-  if (!verObj) return;
+  if (!verObj && !explicitDriveId) return;
 
-  const vidDriveId = extractDriveId(verObj.driveVideoUrl || '');
+  const vidDriveId = extractDriveId(explicitDriveId || (verObj && (verObj.driveVideoUrl || verObj.mediaLink)) || '');
   const dateHint = item.scheduledDate || item.workDate || '';
   const verLabel = verKind === 'final' ? '최종본' : '최초본';
   const cacheKey = `${vidDriveId || item.itemId}::${verKind}::${item.versionSignature}`;
@@ -484,9 +484,15 @@ async function fetchPublicGvizSheetRows(sheetId, sheetName) {
   }
 }
 
+window._inflightHydrations = window._inflightHydrations || {};
 async function hydrateItemMediaViaBridge(item, isBackgroundPrefetch) {
   if (!appState.bridgeUrl || !item) return;
   const itemKey = `${item.tabKey}::${item.itemId}`;
+  const lockKey = `${itemKey}::${item.versionSignature || ''}`;
+  if (window._inflightHydrations[lockKey]) {
+    return window._inflightHydrations[lockKey];
+  }
+  const runPromise = (async () => {
   const sep = appState.bridgeUrl.includes('?') ? '&' : '?';
   let changed = false;
 
@@ -605,7 +611,7 @@ async function hydrateItemMediaViaBridge(item, isBackgroundPrefetch) {
 
         try {
           // V6.1이 연결되어 있으면 fast_only=1로 0.3초 만에 파일 공유 개통 + 구글 미디어 직접 스트리밍 URL을 먼저 받아 즉시 재생 시작!
-          const useFastDirect = String(appState.schemaVersion || '') === '6.1';
+          const useFastDirect = ['6.1', '6.2'].includes(String(appState.schemaVersion || ''));
           const url = `${appState.bridgeUrl}${sep}action=video_b64&pin=${encodeURIComponent(appState.bridgePin)}&id=${encodeURIComponent(vidDriveId)}&date=${encodeURIComponent(dateHint)}&ver=${encodeURIComponent(verLabel)}${useFastDirect ? '&fast_only=1' : ''}`;
           const r = await fetch(url);
           if (r.ok) {
@@ -643,6 +649,130 @@ async function hydrateItemMediaViaBridge(item, isBackgroundPrefetch) {
         prepareDriveReelVideo(item.initialVer, 'initial', '최초본'),
         item.hasRework ? prepareDriveReelVideo(item.finalVer, 'final', '최종본') : Promise.resolve()
       ]);
+    } else if (item.tabKey === 'meta') {
+      const sig = item.versionSignature;
+      const alreadyLoaded = item.initialVer.metaBundle && (!item.hasRework || (item.finalVer && item.finalVer.metaBundle));
+      if (!alreadyLoaded) {
+        if (appState.metaBundleCache[sig]) {
+          item.initialVer.metaBundle = appState.metaBundleCache[sig].initial || item.initialVer.metaBundle;
+          if (item.finalVer) item.finalVer.metaBundle = appState.metaBundleCache[sig].final || item.finalVer.metaBundle;
+          changed = true;
+        } else {
+          const initFolder = extractDriveId(item.initialVer.folderLink || '');
+          const initMedia = extractDriveId(item.initialVer.mediaLink || '');
+          const finalFolder = extractDriveId((item.finalVer && item.finalVer.folderLink) || '');
+          const finalMedia = extractDriveId((item.finalVer && item.finalVer.mediaLink) || '');
+          const dateHint = item.workDate || item.scheduledDate || '';
+
+          if (initFolder || initMedia || finalFolder || finalMedia || /^202\d-\d{2}-\d{2}$/.test(dateHint)) {
+            let loadedMetaBundle = false;
+            try {
+              const bundleUrl = `${appState.bridgeUrl}${sep}action=meta_pair_bundle&pin=${encodeURIComponent(appState.bridgePin)}&itemId=${encodeURIComponent(item.itemId)}&rev=${encodeURIComponent(item.rev)}&updatedAt=${encodeURIComponent(item.updatedAt || '')}&initFolder=${encodeURIComponent(initFolder)}&initMedia=${encodeURIComponent(initMedia)}&finalFolder=${encodeURIComponent(finalFolder)}&finalMedia=${encodeURIComponent(finalMedia)}&date=${encodeURIComponent(dateHint)}`;
+              const r = await fetch(bundleUrl);
+              if (r.ok) {
+                const d = await r.json();
+                if (d && d.ok) {
+                  if (d.initial) item.initialVer.metaBundle = d.initial;
+                  if (d.final && item.finalVer) item.finalVer.metaBundle = d.final;
+                  appState.metaBundleCache[sig] = {
+                    initial: item.initialVer.metaBundle || null,
+                    final: item.finalVer ? (item.finalVer.metaBundle || null) : null
+                  };
+                  appState.driveAuthorized = true;
+                  loadedMetaBundle = true;
+                  changed = true;
+                } else if (d && d.error === 'DRIVE_AUTH_REQUIRED') {
+                  appState.driveAuthorized = false;
+                  appState.driveAuthError = d.message || '드라이브 권한 승인이 필요합니다.';
+                  loadedMetaBundle = true;
+                  changed = true;
+                } else if (d && d.error === 'UNKNOWN_ACTION') {
+                  // V6.1 브릿지를 아직 쓰는 경우: 최소한 시트 메인미디어가 MP4면 video_b64로 바로 재생 가능하게 자동 폴백!
+                  appState.apiUpgradeNeeded = true;
+                }
+              }
+            } catch (e) {}
+
+            // 구버전(V6.1) 브릿지 호환 폴백: meta_pair_bundle이 없을 때 시트 메인미디어(MP4/이미지) 및 카피 텍스트로 임시 세트 조립
+            if (!loadedMetaBundle) {
+              const buildLegacyFallbackBundle = async (verObj, verKind, verLabel) => {
+                if (!verObj || (!verObj.mediaLink && !verObj.folderLink && !verObj.copyText)) return;
+                const mid = extractDriveId(verObj.mediaLink || '');
+                let videoEntry = null;
+                if (mid) {
+                  try {
+                    const useFast = ['6.1', '6.2'].includes(String(appState.schemaVersion || ''));
+                    const vr = await fetch(`${appState.bridgeUrl}${sep}action=video_b64&pin=${encodeURIComponent(appState.bridgePin)}&id=${encodeURIComponent(mid)}&date=${encodeURIComponent(dateHint)}&ver=${encodeURIComponent(verLabel)}${useFast ? '&fast_only=1' : ''}`);
+                    if (vr.ok) {
+                      const vd = await vr.json();
+                      if (vd && vd.ok) {
+                        const playUrl = vd.directUrl ? `${vd.directUrl}&v=${encodeURIComponent(vd.updatedMs || item.rev || '1')}` : (vd.b64 ? base64ToVideoBlobUrl(vd.b64, vd.mimeType) : '');
+                        if (playUrl) {
+                          videoEntry = { id: vd.fileId || mid, name: vd.fileName || 'reels.mp4', isVideo: true, directUrl: playUrl, viewUrl: verObj.mediaLink };
+                        }
+                      }
+                    }
+                  } catch (ve) {}
+                }
+                const parsedSections = parseMetaCopySections(verObj.copyText || '');
+                const fallbackCreatives = parsedSections.length > 0
+                  ? parsedSections.map((sec, idx) => ({
+                      creativeNo: idx + 1,
+                      kind: idx === 0 && videoEntry ? 'reels' : (idx === 0 && mid ? 'image' : 'copy_only'),
+                      label: sec.header || `소재 세트 ${idx + 1}`,
+                      targetSet: sec.targetSet || '',
+                      primaryText: sec.primaryText || sec.rawBody,
+                      headline: sec.headline || '',
+                      description: sec.description || '',
+                      cta: sec.cta || '랜딩 상담 예약',
+                      video: idx === 0 ? videoEntry : null,
+                      cover: null,
+                      slides: [],
+                      images: (!videoEntry && idx === 0 && mid) ? [{ id: mid, name: '메인 이미지', isImage: true, aspectHint: '4:5', viewUrl: verObj.mediaLink }] : []
+                    }))
+                  : [{
+                      creativeNo: 1,
+                      kind: videoEntry ? 'reels' : 'image',
+                      label: videoEntry ? '메타광고 릴스 소재' : '메타광고 메인 소재',
+                      targetSet: '',
+                      primaryText: verObj.copyText || '',
+                      headline: '',
+                      description: '',
+                      cta: '랜딩 상담 예약',
+                      video: videoEntry,
+                      cover: null,
+                      slides: [],
+                      images: (!videoEntry && mid) ? [{ id: mid, name: '메인 이미지', isImage: true, aspectHint: '4:5', viewUrl: verObj.mediaLink }] : []
+                    }];
+                verObj.metaBundle = {
+                  ok: true,
+                  legacyFallback: true,
+                  folderUrl: verObj.folderLink || '',
+                  totalFiles: fallbackCreatives.length,
+                  creatives: fallbackCreatives
+                };
+                changed = true;
+              };
+              await Promise.all([
+                buildLegacyFallbackBundle(item.initialVer, 'initial', '최초본'),
+                item.hasRework ? buildLegacyFallbackBundle(item.finalVer, 'final', '최종본') : Promise.resolve()
+              ]);
+            }
+          }
+        }
+      }
+
+      // 썸네일 자동 보강 (릴스 커버 또는 캐러셀 1번 카드 또는 단일 이미지 1번)
+      const activeBundle = (item.finalVer && item.finalVer.metaBundle) || (item.initialVer && item.initialVer.metaBundle);
+      if (activeBundle && Array.isArray(activeBundle.creatives)) {
+        for (const cr of activeBundle.creatives) {
+          const thumbId = (cr.cover && cr.cover.id) || (cr.slides && cr.slides[0] && cr.slides[0].id) || (cr.images && cr.images[0] && cr.images[0].id) || '';
+          if (thumbId) {
+            item.thumbUrl = resolveCoverSrc(thumbId, false);
+            break;
+          }
+        }
+      }
     }
   } finally {
     delete appState.hydratingItemKeys[itemKey];
@@ -656,6 +786,13 @@ async function hydrateItemMediaViaBridge(item, isBackgroundPrefetch) {
       renderApp();
     }
   }
+  })();
+  window._inflightHydrations[lockKey] = runPromise;
+  try {
+    await runPromise;
+  } finally {
+    delete window._inflightHydrations[lockKey];
+  }
 }
 
 // ★ 화면이 뜨자마자 뒤에서 최근 검수 항목(블로그 2건 + 릴스 2건)을 조용히 미리 준비 (카드 누르는 순간 0.1초 즉시 오픈!)
@@ -664,6 +801,7 @@ function scheduleBackgroundPrefetch() {
   clearTimeout(window._bgPrefetchTimer);
   window._bgPrefetchTimer = setTimeout(async () => {
     const targets = [
+      ...appState.items.filter(x => x.source === 'inspection' && x.tabKey === 'meta').slice(0, 2),
       ...appState.items.filter(x => x.source === 'inspection' && x.tabKey === 'blog').slice(0, 2),
       ...appState.items.filter(x => x.source === 'inspection' && x.tabKey === 'reels').slice(0, 2)
     ];
@@ -938,7 +1076,27 @@ function buildMergedStateV5(raw) {
     const updatedAt = String(row[20] || '').trim();
 
     const hasRework = Boolean(finalFolder || finalMedia || finalCopy || Number(rev) > 1);
-    const versionSignature = computeItemVersionSignature(['meta', itemId, rev, status, updatedAt, initMedia, finalMedia]);
+    const versionSignature = computeItemVersionSignature([
+      'meta', itemId, rev, status, updatedAt,
+      extractDriveId(initFolder || initMedia),
+      extractDriveId(finalFolder || finalMedia)
+    ]);
+    const cachedMetaPair = appState.metaBundleCache[versionSignature] || {};
+    const cachedInitBundle = cachedMetaPair.initial || null;
+    const cachedFinalBundle = cachedMetaPair.final || null;
+    const activeBundle = cachedFinalBundle || cachedInitBundle;
+    let bestThumb = resolveCoverSrc(finalMedia || initMedia);
+    if (activeBundle && Array.isArray(activeBundle.creatives)) {
+      for (const cr of activeBundle.creatives) {
+        const tid = (cr.cover && cr.cover.id) || (cr.slides && cr.slides[0] && cr.slides[0].id) || (cr.images && cr.images[0] && cr.images[0].id) || '';
+        if (tid) { bestThumb = resolveCoverSrc(tid); break; }
+      }
+    }
+    const cleanFirstCopyLine = (finalCopy || initCopy || brief || itemId)
+      .split('\n')
+      .map(l => l.replace(/^-\s*기본문구:\s*/, '').trim())
+      .find(l => l && !l.startsWith('[')) || (finalCopy || initCopy || brief || itemId).split('\n')[0];
+
     seenIds.add(`meta::${itemId}`);
     merged.push({
       source: 'inspection',
@@ -954,9 +1112,9 @@ function buildMergedStateV5(raw) {
       lastToken,
       brief,
       hasRework,
-      displayTitle: `[${adType}] ${(finalCopy || initCopy || brief || itemId).split('\n')[0].slice(0, 66)}`,
+      displayTitle: `[${adType}] ${cleanFirstCopyLine.slice(0, 66)}`,
       activeScore: finalScore || initScore,
-      thumbUrl: resolveCoverSrc(finalMedia || initMedia),
+      thumbUrl: bestThumb,
       initialVer: {
         rev: rev === '0' ? '0' : '1',
         folderLink: initFolder,
@@ -964,7 +1122,8 @@ function buildMergedStateV5(raw) {
         coverLink: initMedia,
         copyText: initCopy,
         score: initScore,
-        directive: initDirective
+        directive: initDirective,
+        metaBundle: cachedInitBundle
       },
       finalVer: hasRework ? {
         rev,
@@ -972,8 +1131,9 @@ function buildMergedStateV5(raw) {
         mediaLink: finalMedia,
         coverLink: finalMedia,
         copyText: finalCopy,
-        score: finalScore || initScore,
-        fixNote: geminiNote
+        score: finalScore,
+        fixNote: geminiNote,
+        metaBundle: cachedFinalBundle
       } : null,
       geminiNote,
       updatedAt
@@ -1109,8 +1269,8 @@ async function fetchDirectLiveSheets(silent) {
             if (d.inspection) {
               const ver = String(d.schemaVersion || '');
               appState.schemaVersion = ver;
-              const isLatestTurbo = ver === '6.1';
-              if (ver !== '6.1' && ver !== '6.0') {
+              const isLatestTurbo = ver === '6.2' || ver === '6.1';
+              if (ver !== '6.2' && ver !== '6.1' && ver !== '6.0') {
                 appState.apiUpgradeNeeded = true;
               }
               if (typeof d.driveAuthorized === 'boolean') {
@@ -1129,7 +1289,7 @@ async function fetchDirectLiveSheets(silent) {
               };
               sourceLabel = !appState.driveAuthorized
                 ? '시트 연결됨 (드라이브 권한 1회 승인 필요)'
-                : (isLatestTurbo ? 'API V6.1 고속 연결됨' : 'API V6.0 연결됨 (V6.1 고속코드 권장)');
+                : (ver === '6.2' ? 'API V6.2 멀티세트 연결됨' : (ver === '6.1' ? 'API V6.1 고속 연결됨' : 'API V6.0 연결됨 (V6.2 권장)'));
               snapTime = (d.fetchedAt || '').slice(11, 16);
             } else if (d.tabs) {
               const converted = convertLegacyTabsToRows(d.tabs);
@@ -1268,7 +1428,7 @@ async function triggerPushCommand(actionType, tabKey, itemId, customFeedback, ke
       if (data && data.error === 'INVALID_POST_ACTION' && actionType === 'resend_last_mail') {
         appState.apiUpgradeNeeded = true;
         openOverlayModal('sync-modal');
-        showToast('직전 메일 재발송 기능을 쓰려면 Apps Script V6.1 코드로 업데이트해 주세요.');
+        showToast('직전 메일 재발송 기능을 쓰려면 Apps Script V6.2 코드로 업데이트해 주세요.');
         return;
       }
       showToast((data && data.message) ? data.message : '전송 실패: PIN 또는 시트 항목을 확인해 주세요.');
@@ -1373,7 +1533,7 @@ function buildDriveAuthNoticeBannerHtml() {
           </p>
         </div>
         <div class="flex items-center gap-2 shrink-0">
-          <button type="button" data-open-api-modal="1" class="tactile h-9 px-3 rounded-xl bg-[#131924] text-white font-extrabold cursor-pointer">V6.1 코드 보기</button>
+          <button type="button" data-open-api-modal="1" class="tactile h-9 px-3 rounded-xl bg-[#131924] text-white font-extrabold cursor-pointer">V6.2 코드 보기</button>
           <a href="${OFFICIAL_LINKS.museAppsScriptEditor}" target="_blank" rel="noopener noreferrer" class="tactile h-9 px-3 rounded-xl bg-[#D97706] text-white font-extrabold inline-flex items-center gap-1">
             편집기 열기 <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
           </a>
@@ -1381,14 +1541,14 @@ function buildDriveAuthNoticeBannerHtml() {
       </div>
     `;
   }
-  if (appState.apiUpgradeNeeded || appState.schemaVersion === '6.0') {
+  if (appState.apiUpgradeNeeded || appState.schemaVersion === '6.0' || (appState.navView === 'meta' && appState.schemaVersion === '6.1')) {
     return `
       <div class="rounded-[20px] border border-amber-200 bg-amber-50/85 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
         <div class="space-y-0.5">
-          <div class="font-extrabold text-[#131924]">Apps Script V6.1 초고속 버전 업데이트 안내 (로딩 속도 5배 향상 · 새 작업 자동 격리)</div>
-          <p class="text-[#475569]">[API 설정]에서 V6.1 코드를 복사해 뮤즈검수에 붙여넣고 <strong>[▷ 실행]</strong> 1회 후 새 버전으로 배포하면 양쪽 로딩 지연이 사라집니다.</p>
+          <div class="font-extrabold text-[#131924]">Apps Script V6.2 멀티세트·초고속 업데이트 안내 (메타광고 릴스·캐러셀·이미지 멀티세트 + 5배 고속 로딩)</div>
+          <p class="text-[#475569]">[API 설정]에서 V6.2 코드를 복사해 뮤즈검수에 붙여넣고 <strong>[▷ 실행]</strong> 1회 후 새 버전으로 배포하면 양쪽 로딩 지연이 사라집니다.</p>
         </div>
-        <button type="button" data-open-api-modal="1" class="tactile h-8 px-3 rounded-xl bg-[#131924] text-white font-extrabold shrink-0 cursor-pointer">V6.1 코드 복사</button>
+        <button type="button" data-open-api-modal="1" class="tactile h-8 px-3 rounded-xl bg-[#131924] text-white font-extrabold shrink-0 cursor-pointer">V6.2 코드 복사</button>
       </div>
     `;
   }
@@ -1440,7 +1600,7 @@ function buildCleanReelsPlayerHtml(opts) {
       ` : (!appState.driveAuthorized || appState.apiUpgradeNeeded) ? `
         <div class="absolute top-10 inset-x-2 z-20 flex justify-center">
           <button type="button" data-open-api-modal="1" class="px-2.5 py-1 rounded-full bg-amber-500/95 text-white text-[10px] font-extrabold shadow cursor-pointer">
-            V6.1 [▷실행] 후 동시 재생
+            V6.2 [▷실행] 후 동시 재생
           </button>
         </div>
       ` : ''}
@@ -1546,15 +1706,15 @@ function buildNaverBlogMobileHtml(postData, fallbackItem, sidePair) {
             </div>
           ` : !appState.bridgeUrl ? `
             <div class="p-3 rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] text-[11.5px] text-[#1B64DA] space-y-2">
-              <div class="font-extrabold">상단 [API 설정]에 Apps Script V6.1을 연결하면 실제 네이버 블로그 화면이 그대로 펼쳐집니다.</div>
+              <div class="font-extrabold">상단 [API 설정]에 Apps Script V6.2를 연결하면 실제 네이버 블로그 화면이 그대로 펼쳐집니다.</div>
               <button type="button" data-open-api-modal="1" class="tactile h-8 px-3 rounded-lg bg-[#1B64DA] text-white font-extrabold cursor-pointer">API 설정 열기</button>
             </div>
           ` : (!appState.driveAuthorized || appState.apiUpgradeNeeded) ? `
             <div class="p-3 rounded-xl bg-[#FFFBEB] border border-amber-300 text-[11.5px] text-[#92400E] space-y-2 leading-relaxed">
               <div class="font-extrabold">뮤즈검수 Apps Script에서 [▷ 실행] 권한 승인이 1회 필요합니다</div>
-              <div>V6.1 코드를 붙여넣고 상단 <strong>[▷ 실행]</strong> 클릭 → <strong>[허용]</strong> → <strong>[새 버전 배포]</strong>만 누르면 드라이브의 <code>post_data.json</code>과 본문 이미지 전 장이 실제 네이버 블로그 화면으로 즉시 표시됩니다.</div>
+              <div>V6.2 코드를 붙여넣고 상단 <strong>[▷ 실행]</strong> 클릭 → <strong>[허용]</strong> → <strong>[새 버전 배포]</strong>만 누르면 드라이브의 <code>post_data.json</code>과 본문 이미지 전 장이 실제 네이버 블로그 화면으로 즉시 표시됩니다.</div>
               <div class="flex items-center gap-1.5 flex-wrap">
-                <button type="button" data-open-api-modal="1" class="tactile h-8 px-2.5 rounded-lg bg-[#131924] text-white font-extrabold cursor-pointer">V6.1 코드 복사</button>
+                <button type="button" data-open-api-modal="1" class="tactile h-8 px-2.5 rounded-lg bg-[#131924] text-white font-extrabold cursor-pointer">V6.2 코드 복사</button>
                 <a href="${OFFICIAL_LINKS.museAppsScriptEditor}" target="_blank" rel="noopener noreferrer" class="tactile h-8 px-2.5 rounded-lg bg-[#D97706] text-white font-extrabold inline-flex items-center gap-1">뮤즈검수 열기 <i data-lucide="external-link" class="w-3 h-3"></i></a>
               </div>
             </div>
@@ -2057,8 +2217,10 @@ function buildChannelDateGroupedViewHtml(tabKey) {
 function buildChannelItemCardHtml(it) {
   const key = `${it.tabKey}::${it.itemId}`;
   const thumbDid = extractDriveId((it.finalVer && it.finalVer.coverLink) || (it.initialVer && it.initialVer.coverLink) || it.thumbUrl || '');
+  const isDoneItem = DONE_STATUSES.some(d => String(it.status || '').includes(d));
+  const rightScoreTxt = (it.finalVer && it.finalVer.score) ? `${escapeHtml(it.finalVer.score)}점` : (isDoneItem ? `${escapeHtml(it.activeScore || '-')}점` : `v${escapeHtml(it.rev)} 검수중`);
   const modeBadge = it.hasRework
-    ? `<span class="px-2 py-0.5 rounded-md bg-[#EFF6FF] text-[#1B64DA] text-[11px] font-extrabold border border-[#BFDBFE]">최초본(${escapeHtml(it.initialVer.score || '-')}점) ↔ 최종본(${escapeHtml(it.finalVer.score || '-')}점) 양옆 비교</span>`
+    ? `<span class="px-2 py-0.5 rounded-md bg-[#EFF6FF] text-[#1B64DA] text-[11px] font-extrabold border border-[#BFDBFE]">최초본(${escapeHtml(it.initialVer.score || '-')}점) ↔ ${isDoneItem ? '최종본' : '수정본'}(${rightScoreTxt}) 양옆 비교</span>`
     : `<span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-bold">단일 버전 (${it.rev === '0' ? '제작대기' : '1차 통과/원본'})</span>`;
 
   const btnLabel = it.hasRework ? '최초 ↔ 최종 양옆 비교' : '미리보기 열기';
@@ -2106,6 +2268,455 @@ function buildChannelItemCardHtml(it) {
 }
 
 // ============================================================================
+// 5. 메타광고 멀티소재 스튜디오 (릴스 단독 · 단일이미지 4:5/1:1 · 캐러셀 카드세트 · 복합 패키지 완벽 지원!)
+// ============================================================================
+function parseMetaCopySections(rawCopy) {
+  const txt = String(rawCopy || '').trim();
+  if (!txt) return [];
+  const blocks = txt.split(/(?=\[(?:①|②|③|④|⑤|\d+|릴스|캐러셀|단일|소재))/g).map(s => s.trim()).filter(Boolean);
+  return blocks.map(blk => {
+    const lines = blk.split(/\r?\n/);
+    let header = '';
+    let targetSet = '';
+    let bodyLines = lines;
+    if (lines[0] && lines[0].startsWith('[')) {
+      header = lines[0].replace(/^\[|\]$/g, '').trim();
+      const parts = header.split('/').map(p => p.trim());
+      if (parts.length > 1) targetSet = parts.slice(1).join(' / ');
+      bodyLines = lines.slice(1);
+    }
+    const rawBody = bodyLines.join('\n').trim();
+    const pick = (re) => {
+      const m = rawBody.match(re);
+      return m ? m[1].trim() : '';
+    };
+    const primaryText = pick(/(?:기본문구|본문)\s*:\s*([\s\S]*?)(?=\n\s*-\s*(?:제목|헤드라인|설명|CTA)|$)/i);
+    const headline = pick(/(?:제목|헤드라인)\s*:\s*([^\n]+)/i);
+    const description = pick(/설명\s*:\s*([^\n]+)/i);
+    const cta = pick(/CTA\s*:\s*([^\n]+)/i);
+    return { header, targetSet, rawBody, primaryText, headline, description, cta };
+  });
+}
+
+function buildMetaSponsoredAdCardHtml(item, itemKey, verKind, creative, crIdx, sidePair) {
+  if (!creative) {
+    return `
+      <div class="rounded-2xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC] p-5 text-center text-xs text-[#64748B]">
+        해당 버전에는 이 세트가 없습니다.
+      </div>
+    `;
+  }
+
+  const verObj = verKind === 'final' ? item.finalVer : item.initialVer;
+  const parsedFallbackSecs = parseMetaCopySections((verObj && verObj.copyText) || '');
+  const secFallback = parsedFallbackSecs[crIdx] || parsedFallbackSecs[0] || {};
+  const primaryText = creative.primaryText || secFallback.primaryText || secFallback.rawBody || (verObj && verObj.copyText) || '';
+  const headline = creative.headline || secFallback.headline || item.adType || '롯데하이마트 경기광주점';
+  const description = creative.description || secFallback.description || '사전예약 방문 상담';
+  const cta = creative.cta || secFallback.cta || '랜딩 상담 예약';
+  const targetBadge = creative.targetSet || secFallback.targetSet || '';
+
+  // (A) 릴스 영상 세트 (9:16)
+  if (creative.kind === 'reels') {
+    const vidId = (creative.video && creative.video.id) || extractDriveId((verObj && verObj.mediaLink) || '');
+    const cacheKey = `${vidId || item.itemId}::${verKind}::${item.versionSignature}`;
+    const playUrl = appState.driveVideoBlobCache[cacheKey] || (creative.video && creative.video.directUrl) || '';
+    const coverId = (creative.cover && creative.cover.id) || '';
+    const coverRaw = coverId ? `https://drive.google.com/file/d/${coverId}/view` : '';
+    const vidViewUrl = (creative.video && creative.video.viewUrl) || (verObj && verObj.mediaLink) || '';
+
+    const uid = `meta_ig_${verKind}_${crIdx}_${Math.random().toString(36).slice(2, 7)}`;
+    const coverSrc = resolveCoverSrc(coverId || '');
+    const highCoverSrc = resolveCoverSrc(coverId || '', true);
+
+    return `
+      <div class="space-y-2.5">
+        <div class="flex items-center justify-between gap-1.5 flex-wrap">
+          <span class="px-2 py-0.5 rounded-md bg-[#131924] text-white text-[10.5px] font-extrabold inline-flex items-center gap-1">
+            <i data-lucide="clapperboard" class="w-3 h-3 text-[#60A5FA]"></i>${escapeHtml(creative.label || '9:16 릴스 소재')}
+          </span>
+          ${targetBadge ? `<span class="px-2 py-0.5 rounded-md bg-[#EFF6FF] text-[#1B64DA] border border-[#BFDBFE] text-[10.5px] font-extrabold">${escapeHtml(targetBadge)}</span>` : ''}
+        </div>
+
+        <div class="ig-phone-shell ${sidePair ? 'side-pair' : ''}">
+          ${playUrl ? `
+            <video id="${uid}_vid" src="${escapeHtml(playUrl)}" ${coverSrc ? `poster="${escapeHtml(coverSrc)}"` : ''} onerror="window.handleReelVideoFallback(this,'${escapeHtml(itemKey)}','${escapeHtml(verKind)}','${escapeHtml(vidId)}')" autoplay muted loop playsinline webkit-playsinline preload="auto" data-tap-video="${uid}_vid"></video>
+            <div class="absolute top-10 right-2.5 z-20 flex flex-col gap-1.5">
+              <button type="button" data-toggle-mute="${uid}_vid" class="w-7 h-7 rounded-full bg-black/60 text-white flex items-center justify-center backdrop-blur-xs cursor-pointer border border-white/25" title="소리 켜기/끄기">
+                <i data-lucide="volume-x" class="w-3.5 h-3.5"></i>
+              </button>
+              <button type="button" data-toggle-play="${uid}_vid" class="w-7 h-7 rounded-full bg-black/60 text-white flex items-center justify-center backdrop-blur-xs cursor-pointer border border-white/25" title="재생/일시정지">
+                <i data-lucide="pause" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          ` : coverSrc ? `
+            <img src="${escapeHtml(coverSrc)}" ${coverId ? `onerror="window.handleDriveImgFallback(this,'${escapeHtml(coverId)}')"` : ''} referrerpolicy="no-referrer" alt="메타 릴스 커버" class="reel-fill">
+          ` : `
+            <div class="w-full h-full flex flex-col items-center justify-center text-white/75 p-4 text-center text-xs gap-2">
+              <i data-lucide="film" class="w-6 h-6 text-white/50"></i>
+              <span>영상 로딩 중...</span>
+            </div>
+          `}
+          <div class="ig-top-gradient absolute inset-x-0 top-0 px-3 pt-2.5 pb-4 flex items-center justify-between text-white pointer-events-none z-10">
+            <div class="flex items-center gap-1">
+              <span class="text-[11px] font-extrabold">Sponsored</span>
+              <span class="px-1.5 py-0.5 rounded bg-black/55 text-[9.5px] font-bold">${verKind === 'final' ? '최종/수정본' : '최초본'}</span>
+            </div>
+            ${playUrl ? `<span class="px-1.5 py-0.5 rounded bg-emerald-500/80 text-[9px] font-extrabold">PLAY</span>` : ''}
+          </div>
+          <div class="ig-bottom-gradient absolute inset-x-0 bottom-0 px-2.5 pt-7 pb-2.5 text-white z-10 space-y-1.5">
+            <div class="flex items-center gap-1.5">
+              <div class="w-5 h-5 rounded-full bg-[#E60012] text-white text-[9px] font-black flex items-center justify-center shrink-0 border border-white/40">H</div>
+              <span class="text-[10.5px] font-extrabold truncate">롯데하이마트 경기광주점 · 광고</span>
+            </div>
+            <p class="text-[10.5px] text-white/95 leading-snug line-clamp-2">${escapeHtml(primaryText.split('\n')[0] || headline)}</p>
+            <div class="rounded-lg bg-[#1B64DA] text-white px-2.5 py-1 text-[10px] font-extrabold flex items-center justify-between">
+              <span class="truncate">${escapeHtml(headline)}</span>
+              <span class="shrink-0 ml-1">${escapeHtml(cta)} ›</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-center gap-1.5 flex-wrap">
+          ${highCoverSrc ? `
+            <button type="button" data-zoom-blog-img="${escapeHtml(highCoverSrc)}" data-zoom-did="${escapeHtml(coverId)}" data-zoom-title="${escapeHtml(item.itemId + ' ' + (verKind === 'final' ? '수정/최종본' : '최초본') + ' 릴스 커버')}" class="tactile h-7 px-2.5 rounded-lg bg-white hover:bg-[#F8FAFC] text-[#131924] border border-[#CBD5E1] text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer">
+              <i data-lucide="image" class="w-3 h-3 text-[#E60012]"></i>${verKind === 'final' ? '수정본 커버 팝업' : '최초본 커버 팝업'}
+            </button>
+          ` : ''}
+          ${vidViewUrl ? `
+            <a href="${escapeHtml(vidViewUrl)}" target="_blank" rel="noopener noreferrer" class="tactile h-7 px-2.5 rounded-lg bg-[#F8FAFC] hover:bg-[#EFF6FF] text-[#475569] hover:text-[#1B64DA] border border-[#E2E8F0] text-[11px] font-bold inline-flex items-center gap-1">
+              <i data-lucide="external-link" class="w-3 h-3"></i>영상 원본
+            </a>
+          ` : ''}
+        </div>
+
+        ${buildMetaAdCopyBoxHtml(primaryText, headline, description, cta)}
+      </div>
+    `;
+  }
+
+  // (B) 캐러셀 피드 세트 (카드뉴스 2~10장 좌우 넘기기 + 전체 썸네일 스트립 + 클릭 확대 팝업)
+  if (creative.kind === 'carousel' && Array.isArray(creative.slides) && creative.slides.length > 0) {
+    const slides = creative.slides;
+    const stateKey = `${itemKey}::cr${crIdx}`;
+    const rawIdx = appState.metaCarouselSlideMap[stateKey] || 0;
+    const curSlideIdx = Math.max(0, Math.min(slides.length - 1, rawIdx));
+    const curSlide = slides[curSlideIdx];
+    const curSrc = resolveCoverSrc(curSlide.id, false);
+    const curZoomSrc = resolveCoverSrc(curSlide.id, true);
+
+    return `
+      <div class="space-y-2.5">
+        <div class="flex items-center justify-between gap-1.5 flex-wrap">
+          <span class="px-2 py-0.5 rounded-md bg-[#1B64DA] text-white text-[10.5px] font-extrabold inline-flex items-center gap-1">
+            <i data-lucide="layers" class="w-3 h-3"></i>${escapeHtml(creative.label || `캐러셀 ${slides.length}장 세트`)}
+          </span>
+          ${targetBadge ? `<span class="px-2 py-0.5 rounded-md bg-[#EFF6FF] text-[#1B64DA] border border-[#BFDBFE] text-[10.5px] font-extrabold">${escapeHtml(targetBadge)}</span>` : ''}
+        </div>
+
+        <!-- 실제 인스타/페북 스폰서드 캐러셀 피드 카드 프레임 -->
+        <div class="rounded-2xl border border-[#CBD5E1] bg-white overflow-hidden shadow-xs">
+          <div class="px-3 py-2 border-b border-[#F1F5F9] flex items-center justify-between">
+            <div class="flex items-center gap-2 min-w-0">
+              <div class="w-6 h-6 rounded-full bg-[#E60012] text-white text-[10px] font-black flex items-center justify-center shrink-0">H</div>
+              <div class="min-w-0">
+                <div class="text-[11px] font-extrabold text-[#131924] truncate">롯데하이마트 경기광주점</div>
+                <div class="text-[9.5px] text-[#64748B]">Sponsored · 캐러셀 카드 ${curSlideIdx + 1}/${slides.length}</div>
+              </div>
+            </div>
+            <span class="px-2 py-0.5 rounded-full bg-[#131924] text-white text-[10px] font-extrabold tabular-nums">${curSlideIdx + 1} / ${slides.length}</span>
+          </div>
+
+          <div class="relative bg-[#F8FAFC] select-none">
+            <img src="${escapeHtml(curSrc)}" onerror="window.handleDriveImgFallback(this,'${escapeHtml(curSlide.id)}')" referrerpolicy="no-referrer" alt="${escapeHtml(curSlide.name)}" class="w-full aspect-[4/5] object-contain bg-[#0F172A]/5 cursor-pointer block" data-zoom-blog-img="${escapeHtml(curZoomSrc)}" data-zoom-did="${escapeHtml(curSlide.id)}" data-zoom-title="${escapeHtml(`${item.itemId} (${verKind === 'final' ? '수정/최종본' : '최초본'}) 캐러셀 ${curSlideIdx + 1}/${slides.length} - ${curSlide.name}`)}">
+
+            ${curSlideIdx > 0 ? `
+              <button type="button" data-meta-carousel-step="-1" data-meta-cr-key="${escapeHtml(stateKey)}" data-meta-max="${slides.length}" class="tactile absolute left-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/65 hover:bg-black/80 text-white flex items-center justify-center shadow cursor-pointer" title="이전 카드 (양쪽 동시 이동)">
+                <i data-lucide="chevron-left" class="w-4 h-4"></i>
+              </button>
+            ` : ''}
+            ${curSlideIdx < slides.length - 1 ? `
+              <button type="button" data-meta-carousel-step="1" data-meta-cr-key="${escapeHtml(stateKey)}" data-meta-max="${slides.length}" class="tactile absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/65 hover:bg-black/80 text-white flex items-center justify-center shadow cursor-pointer" title="다음 카드 (양쪽 동시 이동)">
+                <i data-lucide="chevron-right" class="w-4 h-4"></i>
+              </button>
+            ` : ''}
+          </div>
+
+          <!-- 캐러셀 전체 카드 한눈에 썸네일 스트립 (클릭 시 양쪽 같은 번호 카드로 즉시 이동!) -->
+          <div class="px-2.5 py-2 bg-[#F8FAFC] border-t border-[#E2E8F0] flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            ${slides.map((sl, sIdx) => `
+              <button type="button" data-meta-carousel-goto="${sIdx}" data-meta-cr-key="${escapeHtml(stateKey)}" class="relative w-11 h-14 rounded-lg overflow-hidden border-2 shrink-0 cursor-pointer transition-all ${sIdx === curSlideIdx ? 'border-[#E60012] ring-2 ring-[#E60012]/25 scale-[1.03]' : 'border-[#CBD5E1] opacity-70 hover:opacity-100'}">
+                <img src="${escapeHtml(resolveCoverSrc(sl.id, false))}" onerror="window.handleDriveImgFallback(this,'${escapeHtml(sl.id)}')" referrerpolicy="no-referrer" alt="카드 ${sIdx + 1}" class="w-full h-full object-cover">
+                <span class="absolute bottom-0 inset-x-0 bg-black/70 text-white text-[9px] font-extrabold text-center leading-tight py-0.5">${sIdx + 1}</span>
+              </button>
+            `).join('')}
+          </div>
+
+          <!-- 메타 스폰서드 하단 헤드라인 + CTA 바 -->
+          <div class="px-3 py-2.5 bg-white border-t border-[#E2E8F0] flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-[11.5px] font-extrabold text-[#131924] truncate">${escapeHtml(headline)}</div>
+              <div class="text-[10px] text-[#64748B] truncate">${escapeHtml(description)}</div>
+            </div>
+            <span class="px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] text-[#1B64DA] border border-[#BFDBFE] text-[10.5px] font-extrabold shrink-0">${escapeHtml(cta)}</span>
+          </div>
+        </div>
+
+        ${buildMetaAdCopyBoxHtml(primaryText, headline, description, cta)}
+      </div>
+    `;
+  }
+
+  // (C) 단일/비율별 피드 이미지 세트 (4:5 + 1:1 동시 보유 시 비율 전환 및 모두 보기 지원!)
+  const imgs = Array.isArray(creative.images) ? creative.images : [];
+  const ratioKey = `${itemKey}::ratio::cr${crIdx}`;
+  const selectedRatio = appState.metaImageRatioMap[ratioKey] || (imgs.length > 1 ? 'all' : 'single');
+
+  return `
+    <div class="space-y-2.5">
+      <div class="flex items-center justify-between gap-1.5 flex-wrap">
+        <span class="px-2 py-0.5 rounded-md bg-emerald-700 text-white text-[10.5px] font-extrabold inline-flex items-center gap-1">
+          <i data-lucide="image" class="w-3 h-3"></i>${escapeHtml(creative.label || '피드 이미지 소재')}
+        </span>
+        <div class="flex items-center gap-1">
+          ${targetBadge ? `<span class="px-2 py-0.5 rounded-md bg-[#EFF6FF] text-[#1B64DA] border border-[#BFDBFE] text-[10.5px] font-extrabold">${escapeHtml(targetBadge)}</span>` : ''}
+          ${imgs.length > 1 ? `
+            <div class="inline-flex rounded-lg bg-[#F1F5F9] p-0.5 text-[10px] font-extrabold">
+              <button type="button" data-meta-ratio-key="${escapeHtml(ratioKey)}" data-meta-ratio-val="all" class="px-1.5 py-0.5 rounded cursor-pointer ${selectedRatio === 'all' ? 'bg-white text-[#131924] shadow-2xs' : 'text-[#64748B]'}">전체(${imgs.length})</button>
+              ${imgs.map((im, iIdx) => `
+                <button type="button" data-meta-ratio-key="${escapeHtml(ratioKey)}" data-meta-ratio-val="${iIdx}" class="px-1.5 py-0.5 rounded cursor-pointer ${String(selectedRatio) === String(iIdx) ? 'bg-white text-[#1B64DA] shadow-2xs' : 'text-[#64748B]'}">${escapeHtml(im.aspectHint || `#${iIdx + 1}`)}</button>
+              `).join('')}
+            </div>
+          ` : ''}
+        </div>
+      </div>
+
+      ${imgs.length > 0 ? `
+        <div class="rounded-2xl border border-[#CBD5E1] bg-white overflow-hidden shadow-xs">
+          <div class="px-3 py-2 border-b border-[#F1F5F9] flex items-center gap-2">
+            <div class="w-6 h-6 rounded-full bg-[#E60012] text-white text-[10px] font-black flex items-center justify-center shrink-0">H</div>
+            <div>
+              <div class="text-[11px] font-extrabold text-[#131924]">롯데하이마트 경기광주점</div>
+              <div class="text-[9.5px] text-[#64748B]">Sponsored · 이미지 터치 시 원본 확대</div>
+            </div>
+          </div>
+
+          <div class="${imgs.length > 1 && selectedRatio === 'all' ? 'grid grid-cols-1 sm:grid-cols-2 gap-2 p-2 bg-[#F8FAFC]' : 'bg-[#F8FAFC]'}">
+            ${imgs
+              .filter((_, iIdx) => selectedRatio === 'all' || selectedRatio === 'single' || String(selectedRatio) === String(iIdx))
+              .map(im => `
+                <div class="relative rounded-xl overflow-hidden border border-[#E2E8F0] bg-white">
+                  <span class="absolute top-2 left-2 z-10 px-1.5 py-0.5 rounded bg-black/70 text-white text-[9.5px] font-extrabold">${escapeHtml(im.aspectHint || '이미지')}</span>
+                  <img src="${escapeHtml(resolveCoverSrc(im.id, false))}" onerror="window.handleDriveImgFallback(this,'${escapeHtml(im.id)}')" referrerpolicy="no-referrer" alt="${escapeHtml(im.name)}" class="w-full object-contain cursor-pointer block" data-zoom-blog-img="${escapeHtml(resolveCoverSrc(im.id, true))}" data-zoom-did="${escapeHtml(im.id)}" data-zoom-title="${escapeHtml(`${item.itemId} (${verKind === 'final' ? '수정/최종본' : '최초본'}) ${im.aspectHint || ''} - ${im.name}`)}">
+                </div>
+              `).join('')}
+          </div>
+
+          <div class="px-3 py-2.5 bg-white border-t border-[#E2E8F0] flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-[11.5px] font-extrabold text-[#131924] truncate">${escapeHtml(headline)}</div>
+              <div class="text-[10px] text-[#64748B] truncate">${escapeHtml(description)}</div>
+            </div>
+            <span class="px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] text-[#1B64DA] border border-[#BFDBFE] text-[10.5px] font-extrabold shrink-0">${escapeHtml(cta)}</span>
+          </div>
+        </div>
+      ` : ''}
+
+      ${buildMetaAdCopyBoxHtml(primaryText, headline, description, cta)}
+    </div>
+  `;
+}
+
+function buildMetaAdCopyBoxHtml(primaryText, headline, description, cta) {
+  if (!primaryText && !headline) return '';
+  const fullCopy = `[기본문구]\n${primaryText}\n\n[제목] ${headline}\n[설명] ${description}\n[CTA] ${cta}`;
+  return `
+    <div class="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-2.5 space-y-1.5 text-[11.5px]">
+      <div class="flex items-center justify-between">
+        <span class="font-extrabold text-[#334155]">스폰서드 광고 문구 세트</span>
+        <button type="button" data-copy-text="${escapeHtml(fullCopy)}" class="text-[#1B64DA] font-extrabold cursor-pointer text-[11px]">문구 복사</button>
+      </div>
+      <div class="whitespace-pre-line text-[#1E293B] leading-relaxed">${escapeHtml(primaryText)}</div>
+      <div class="pt-1.5 border-t border-[#E2E8F0] grid grid-cols-1 gap-0.5 text-[10.5px] text-[#475569]">
+        <div><strong class="text-[#131924]">제목:</strong> ${escapeHtml(headline || '-')}</div>
+        ${description ? `<div><strong class="text-[#131924]">설명:</strong> ${escapeHtml(description)}</div>` : ''}
+        <div><strong class="text-[#131924]">행동유도(CTA):</strong> ${escapeHtml(cta || '-')}</div>
+      </div>
+    </div>
+  `;
+}
+
+function buildMetaMultiCreativeStudioHtml(item, itemKey) {
+  const isHydrating = Boolean(appState.hydratingItemKeys[itemKey]);
+  const initBundle = item.initialVer && item.initialVer.metaBundle;
+  const finalBundle = item.finalVer && item.finalVer.metaBundle;
+  const initCreatives = (initBundle && Array.isArray(initBundle.creatives)) ? initBundle.creatives : [];
+  const finalCreatives = (finalBundle && Array.isArray(finalBundle.creatives)) ? finalBundle.creatives : [];
+  const maxLen = Math.max(initCreatives.length, finalCreatives.length);
+
+  const isApprovedDone = DONE_STATUSES.some(d => String(item.status || '').includes(d));
+  const finalStageTitle = isApprovedDone
+    ? `최종 확정본 (v${escapeHtml(item.rev)} · ${escapeHtml((item.finalVer && item.finalVer.score) || item.activeScore || '-')}점)`
+    : `중간 수정본 (v${escapeHtml(item.rev)} · ${escapeHtml(item.status)}${item.finalVer && item.finalVer.score ? ` · ${escapeHtml(item.finalVer.score)}점` : ' · 재검수 대기'})`;
+
+  // 아직 드라이브 번들을 불러오는 중이거나 브릿지 미연결인 경우 안내 + 시트 카피 즉시 표시
+  let topLoadingOrUpgradeNotice = '';
+  if (isHydrating && maxLen === 0) {
+    topLoadingOrUpgradeNotice = `
+      <div class="rounded-2xl bg-[#EFF6FF] border border-[#BFDBFE] p-3.5 text-xs font-bold text-[#1B64DA] flex items-center gap-2">
+        <span class="w-2.5 h-2.5 rounded-full bg-[#1B64DA] animate-ping shrink-0"></span>
+        <span>구글 드라이브(04_메타광고_소재검수)에서 릴스·캐러셀·단일이미지 세트를 한 번에 불러오는 중입니다...</span>
+      </div>
+    `;
+  } else if (appState.apiUpgradeNeeded && initBundle && initBundle.legacyFallback) {
+    topLoadingOrUpgradeNotice = `
+      <div class="rounded-2xl bg-[#FFFBEB] border border-amber-300 p-3 text-xs text-[#92400E] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div><strong>캐러셀 카드뉴스 전체 장수 &amp; 멀티세트 미리보기 안내:</strong> [API 설정]에서 <strong>V6.2 코드</strong>로 1회 업데이트하시면 폴더 내 캐러셀 5장과 4:5·1:1 이미지 세트가 모두 자동으로 펼쳐집니다.</div>
+        <button type="button" data-open-api-modal="1" class="tactile h-8 px-3 rounded-xl bg-[#131924] text-white font-extrabold shrink-0 cursor-pointer">V6.2 코드 복사</button>
+      </div>
+    `;
+  }
+
+  // 소재 세트 선택 탭 바 (예: [전체 세트 연속 보기] [① 릴스 15초] [② 캐러셀 5장] [③ 단일 이미지 2종])
+  let selectorTabsHtml = '';
+  if (maxLen > 1) {
+    const curSel = appState.metaCreativeIdx || 0; // 0 = 전체 세트 한눈에, 1..N = 해당 세트 집중 비교
+    const refList = finalCreatives.length >= initCreatives.length ? finalCreatives : initCreatives;
+    selectorTabsHtml = `
+      <div class="rounded-2xl bg-[#F8FAFC] border border-[#E2E8F0] p-2.5 flex items-center justify-between gap-2 flex-wrap">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <button type="button" data-meta-pick-cr="0" class="tactile px-3 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer transition-colors ${curSel === 0 ? 'bg-[#131924] text-white' : 'bg-white text-[#475569] border border-[#CBD5E1] hover:bg-[#F1F5F9]'}">
+            전체 세트 보기 (${maxLen}세트)
+          </button>
+          ${refList.map((cr, idx) => {
+            const icon = cr.kind === 'reels' ? 'clapperboard' : (cr.kind === 'carousel' ? 'layers' : 'image');
+            const shortLbl = cr.kind === 'reels'
+              ? `세트 ${idx + 1} · 릴스 영상`
+              : (cr.kind === 'carousel' ? `세트 ${idx + 1} · 캐러셀(${(cr.slides || []).length}장)` : `세트 ${idx + 1} · 피드이미지(${(cr.images || []).length || 1}종)`);
+            const active = curSel === (idx + 1);
+            return `
+              <button type="button" data-meta-pick-cr="${idx + 1}" class="tactile px-3 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${active ? 'bg-[#1B64DA] text-white shadow-2xs' : 'bg-white text-[#334155] border border-[#CBD5E1] hover:bg-[#EFF6FF]'}">
+                <i data-lucide="${icon}" class="w-3.5 h-3.5"></i>${escapeHtml(shortLbl)}
+              </button>
+            `;
+          }).join('')}
+        </div>
+        ${item.hasRework && refList.some(c => c.kind === 'reels') ? `
+          <button type="button" data-sync-both-reels="1" class="tactile h-8 px-2.5 rounded-xl bg-[#131924] text-white text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer">
+            <i data-lucide="play" class="w-3 h-3 text-[#60A5FA]"></i>릴스 양쪽 0초 동시 재생
+          </button>
+        ` : ''}
+      </div>
+    `;
+  }
+
+  const indicesToRender = [];
+  if (maxLen > 0) {
+    if (!appState.metaCreativeIdx || appState.metaCreativeIdx === 0 || maxLen === 1) {
+      for (let i = 0; i < maxLen; i++) indicesToRender.push(i);
+    } else {
+      indicesToRender.push(Math.min(maxLen - 1, appState.metaCreativeIdx - 1));
+    }
+  }
+
+  let setsCompareHtml = '';
+  if (maxLen > 0) {
+    setsCompareHtml = indicesToRender.map(idx => {
+      const initCr = initCreatives[idx] || null;
+      const finalCr = finalCreatives[idx] || null;
+      const headerCr = finalCr || initCr;
+
+      if (item.hasRework && item.finalVer) {
+        return `
+          <div class="rounded-2xl border border-[#E2E8F0] bg-white p-3 sm:p-4 space-y-3 shadow-2xs">
+            <div class="flex items-center justify-between gap-2 pb-2 border-b border-[#F1F5F9] flex-wrap">
+              <div class="text-xs sm:text-sm font-extrabold text-[#131924]">
+                소재 세트 #${idx + 1} · ${escapeHtml((headerCr && headerCr.label) || '')}
+              </div>
+              <div class="flex items-center gap-2 text-[11px] font-bold">
+                ${item.initialVer.folderLink ? `<a href="${escapeHtml(item.initialVer.folderLink)}" target="_blank" rel="noopener noreferrer" class="text-[#E60012] hover:underline">최초본 폴더 ↗</a>` : ''}
+                ${item.finalVer.folderLink ? `<a href="${escapeHtml(item.finalVer.folderLink)}" target="_blank" rel="noopener noreferrer" class="text-[#059669] hover:underline">최종/수정본 폴더 ↗</a>` : ''}
+              </div>
+            </div>
+
+            <div class="side-by-side-grid">
+              <div class="rounded-2xl border-2 border-[#FECDD3] bg-[#FFF1F2]/20 p-2 sm:p-3 space-y-2 min-w-0">
+                <div class="flex items-center justify-between gap-1 flex-wrap">
+                  <span class="px-1.5 py-0.5 rounded bg-[#FFF1F2] text-[#E60012] text-[10.5px] sm:text-xs font-extrabold">최초본 (v1)</span>
+                  <span class="font-mono text-[10.5px] sm:text-xs font-extrabold text-[#E60012]">${escapeHtml(item.initialVer.score ? item.initialVer.score + '점' : '초안')}</span>
+                </div>
+                ${buildMetaSponsoredAdCardHtml(item, itemKey, 'initial', initCr, idx, true)}
+              </div>
+
+              <div class="rounded-2xl border-2 border-emerald-200 bg-emerald-50/20 p-2 sm:p-3 space-y-2 min-w-0">
+                <div class="flex items-center justify-between gap-1 flex-wrap">
+                  <span class="px-1.5 py-0.5 rounded bg-emerald-50 text-[#059669] text-[10.5px] sm:text-xs font-extrabold">${finalStageTitle}</span>
+                </div>
+                ${buildMetaSponsoredAdCardHtml(item, itemKey, 'final', finalCr, idx, true)}
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="rounded-2xl border border-[#E2E8F0] bg-white p-3.5 sm:p-4 space-y-3 max-w-xl mx-auto">
+          <div class="flex items-center justify-between gap-2 pb-2 border-b border-[#F1F5F9]">
+            <span class="text-xs sm:text-sm font-extrabold text-[#131924]">소재 세트 #${idx + 1} · ${escapeHtml((initCr && initCr.label) || '')}</span>
+            ${item.initialVer.folderLink ? `<a href="${escapeHtml(item.initialVer.folderLink)}" target="_blank" rel="noopener noreferrer" class="text-[11px] font-bold text-[#1B64DA] hover:underline">드라이브 소재 폴더 ↗</a>` : ''}
+          </div>
+          ${buildMetaSponsoredAdCardHtml(item, itemKey, 'initial', initCr, idx, false)}
+        </div>
+      `;
+    }).join('');
+  } else {
+    // 브릿지 미연결 또는 제작의뢰 대기(v0) 상태일 때 시트 정보 표시
+    setsCompareHtml = item.hasRework && item.finalVer ? `
+      <div class="side-by-side-grid">
+        <div class="rounded-2xl border border-[#FECDD3] bg-white p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="font-extrabold text-[#E60012]">최초본 (v1 · ${escapeHtml(item.initialVer.score || '-')}점)</span>
+            ${item.initialVer.folderLink ? `<a href="${escapeHtml(item.initialVer.folderLink)}" target="_blank" class="text-[11px] text-[#1B64DA] font-bold underline">폴더 열기</a>` : ''}
+          </div>
+          <div class="whitespace-pre-line text-[#334155]">${escapeHtml(item.initialVer.copyText || '-')}</div>
+        </div>
+        <div class="rounded-2xl border border-emerald-200 bg-white p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="font-extrabold text-[#059669]">${finalStageTitle}</span>
+            ${item.finalVer.folderLink ? `<a href="${escapeHtml(item.finalVer.folderLink)}" target="_blank" class="text-[11px] text-[#059669] font-bold underline">폴더 열기</a>` : ''}
+          </div>
+          <div class="whitespace-pre-line text-[#334155]">${escapeHtml(item.finalVer.copyText || '-')}</div>
+        </div>
+      </div>
+    ` : (item.initialVer.copyText || item.initialVer.folderLink ? `
+      <div class="rounded-2xl border border-[#E2E8F0] bg-white p-4 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="font-extrabold text-[#131924]">제작된 메타광고 소재 · 카피</span>
+          ${item.initialVer.folderLink ? `<a href="${escapeHtml(item.initialVer.folderLink)}" target="_blank" class="text-[11px] text-[#1B64DA] font-bold underline">드라이브 폴더 열기</a>` : ''}
+        </div>
+        <div class="whitespace-pre-line text-[#334155]">${escapeHtml(item.initialVer.copyText || '-')}</div>
+      </div>
+    ` : '');
+  }
+
+  return `
+    <div class="space-y-3 text-xs">
+      <details class="rounded-2xl border border-[#BFDBFE] bg-[#EFF6FF]/50 p-3.5 group" ${maxLen === 0 ? 'open' : ''}>
+        <summary class="font-extrabold text-[#1B64DA] cursor-pointer flex items-center justify-between">
+          <span>Muse 메타광고 제작 의뢰서 (${escapeHtml(item.adType)})</span>
+          <span class="text-[11px] text-[#1B64DA]/80">의뢰서 펼치기/접기 ▾</span>
+        </summary>
+        <div class="mt-2 pt-2 border-t border-[#BFDBFE]/60 whitespace-pre-line text-[#131924] leading-relaxed">${escapeHtml(item.brief || '-')}</div>
+      </details>
+
+      ${topLoadingOrUpgradeNotice}
+      ${selectorTabsHtml}
+      ${setsCompareHtml}
+    </div>
+  `;
+}
+
+// ============================================================================
 // 상세 모달 렌더러 (양쪽 릴스 동시 고속 재생 + 커버 팝업 + 실제 네이버 블로그 + 직전 메일 재푸시)
 // ============================================================================
 function openItemDetailModal(key) {
@@ -2115,6 +2726,7 @@ function openItemDetailModal(key) {
 
   appState.selectedItemKey = key;
   appState.blogCompareZoom = 'both';
+  appState.metaCreativeIdx = 0;
   document.getElementById('detail-badges').innerHTML = `
     ${getChannelPillHtml(item.tabKey)}
     ${getStatusBadgeHtml(item.status)}
@@ -2300,34 +2912,7 @@ function renderItemDetailBody(item) {
       mainCompareOrSingleHtml = buildNaverBlogMobileHtml(item.initialVer.post_data, item, false);
     }
   } else if (item.tabKey === 'meta') {
-    mainCompareOrSingleHtml = `
-      <div class="space-y-3 text-xs">
-        <div class="rounded-2xl border border-[#BFDBFE] bg-[#EFF6FF]/50 p-4 space-y-1.5">
-          <div class="font-extrabold text-[#1B64DA]">Muse 메타광고 제작 의뢰서 (${escapeHtml(item.adType)})</div>
-          <div class="whitespace-pre-line text-[#131924] leading-relaxed">${escapeHtml(item.brief || '-')}</div>
-        </div>
-        ${item.hasRework && item.finalVer ? `
-          <div class="side-by-side-grid">
-            <div class="rounded-2xl border border-[#FECDD3] bg-white p-3 space-y-2">
-              <div class="font-extrabold text-[#E60012]">최초본 소재 (${escapeHtml(item.initialVer.score || '-')}점)</div>
-              ${item.initialVer.coverLink ? `<img src="${escapeHtml(resolveCoverSrc(item.initialVer.coverLink))}" class="w-full rounded-xl border border-[#E2E8F0] cursor-pointer" data-zoom-blog-img="${escapeHtml(resolveCoverSrc(item.initialVer.coverLink, true))}" data-zoom-did="${escapeHtml(extractDriveId(item.initialVer.coverLink))}" data-zoom-title="메타광고 최초본 소재">` : ''}
-              <div class="whitespace-pre-line text-[#334155]">${escapeHtml(item.initialVer.copyText || '-')}</div>
-            </div>
-            <div class="rounded-2xl border border-emerald-200 bg-white p-3 space-y-2">
-              <div class="font-extrabold text-[#059669]">최종본 소재 (${escapeHtml(item.finalVer.score || '-')}점)</div>
-              ${item.finalVer.coverLink ? `<img src="${escapeHtml(resolveCoverSrc(item.finalVer.coverLink))}" class="w-full rounded-xl border border-[#E2E8F0] cursor-pointer" data-zoom-blog-img="${escapeHtml(resolveCoverSrc(item.finalVer.coverLink, true))}" data-zoom-did="${escapeHtml(extractDriveId(item.finalVer.coverLink))}" data-zoom-title="메타광고 최종본 소재">` : ''}
-              <div class="whitespace-pre-line text-[#334155]">${escapeHtml(item.finalVer.copyText || '-')}</div>
-            </div>
-          </div>
-        ` : (item.initialVer.copyText || item.initialVer.folderLink ? `
-          <div class="rounded-2xl border border-[#E2E8F0] bg-white p-4 space-y-2">
-            <div class="font-extrabold text-[#131924]">제작된 메타광고 소재 · 카피</div>
-            ${item.initialVer.coverLink ? `<img src="${escapeHtml(resolveCoverSrc(item.initialVer.coverLink))}" class="max-w-xs rounded-xl border border-[#E2E8F0] cursor-pointer" data-zoom-blog-img="${escapeHtml(resolveCoverSrc(item.initialVer.coverLink, true))}" data-zoom-did="${escapeHtml(extractDriveId(item.initialVer.coverLink))}" data-zoom-title="메타광고 소재">` : ''}
-            <div class="whitespace-pre-line text-[#334155]">${escapeHtml(item.initialVer.copyText || '-')}</div>
-          </div>
-        ` : '')}
-      </div>
-    `;
+    mainCompareOrSingleHtml = buildMetaMultiCreativeStudioHtml(item, itemKey);
   } else {
     mainCompareOrSingleHtml = item.hasRework && item.finalVer ? `
       <div class="side-by-side-grid text-xs">
@@ -2534,6 +3119,53 @@ document.addEventListener('click', (e) => {
     return;
   }
 
+  const metaCrTab = e.target.closest('[data-meta-pick-cr]');
+  if (metaCrTab && appState.selectedItemKey) {
+    appState.metaCreativeIdx = parseInt(metaCrTab.getAttribute('data-meta-pick-cr') || '0', 10) || 0;
+    const [tk, iid] = appState.selectedItemKey.split('::');
+    const it = appState.items.find(x => x.tabKey === tk && x.itemId === iid);
+    if (it) {
+      renderItemDetailBody(it);
+      syncPlayAllVisibleReelVideos();
+    }
+    return;
+  }
+
+  const metaCarStep = e.target.closest('[data-meta-carousel-step]');
+  if (metaCarStep && appState.selectedItemKey) {
+    const crKey = metaCarStep.getAttribute('data-meta-cr-key') || '';
+    const step = parseInt(metaCarStep.getAttribute('data-meta-carousel-step') || '0', 10);
+    const maxLen = parseInt(metaCarStep.getAttribute('data-meta-max') || '1', 10);
+    const cur = appState.metaCarouselSlideMap[crKey] || 0;
+    appState.metaCarouselSlideMap[crKey] = Math.max(0, Math.min(maxLen - 1, cur + step));
+    const [tk, iid] = appState.selectedItemKey.split('::');
+    const it = appState.items.find(x => x.tabKey === tk && x.itemId === iid);
+    if (it) renderItemDetailBody(it);
+    return;
+  }
+
+  const metaCarGoto = e.target.closest('[data-meta-carousel-goto]');
+  if (metaCarGoto && appState.selectedItemKey) {
+    const crKey = metaCarGoto.getAttribute('data-meta-cr-key') || '';
+    const targetIdx = parseInt(metaCarGoto.getAttribute('data-meta-carousel-goto') || '0', 10) || 0;
+    appState.metaCarouselSlideMap[crKey] = targetIdx;
+    const [tk, iid] = appState.selectedItemKey.split('::');
+    const it = appState.items.find(x => x.tabKey === tk && x.itemId === iid);
+    if (it) renderItemDetailBody(it);
+    return;
+  }
+
+  const metaRatioBtn = e.target.closest('[data-meta-ratio-key]');
+  if (metaRatioBtn && appState.selectedItemKey) {
+    const rKey = metaRatioBtn.getAttribute('data-meta-ratio-key') || '';
+    const rVal = metaRatioBtn.getAttribute('data-meta-ratio-val') || 'all';
+    appState.metaImageRatioMap[rKey] = rVal;
+    const [tk, iid] = appState.selectedItemKey.split('::');
+    const it = appState.items.find(x => x.tabKey === tk && x.itemId === iid);
+    if (it) renderItemDetailBody(it);
+    return;
+  }
+
   const blogZoomToggle = e.target.closest('[data-blog-zoom]');
   if (blogZoomToggle && appState.selectedItemKey) {
     appState.blogCompareZoom = blogZoomToggle.getAttribute('data-blog-zoom') || 'both';
@@ -2609,7 +3241,7 @@ document.addEventListener('DOMContentLoaded', () => {
   } catch (e) {}
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js?v=11').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=12').catch(() => {});
   }
 
   loadSavedBridgeConfig();
@@ -2619,7 +3251,7 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-live-refresh').addEventListener('click', () => fetchDirectLiveSheets(false));
   document.getElementById('btn-open-sync').addEventListener('click', () => openOverlayModal('sync-modal'));
   document.getElementById('btn-save-bridge').addEventListener('click', saveBridgeConfigFromInputs);
-  document.getElementById('btn-copy-gas-code').addEventListener('click', () => copyTextSafe(GAS_BRIDGE_SOURCE, 'Apps Script V6.1 고속 코드가'));
+  document.getElementById('btn-copy-gas-code').addEventListener('click', () => copyTextSafe(GAS_BRIDGE_SOURCE, 'Apps Script V6.2 멀티세트 고속 코드가'));
   document.getElementById('btn-submit-meta-brief').addEventListener('click', submitMetaAdBrief);
 
   const wireModalClose = (modalId, closeBtnId) => {
