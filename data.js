@@ -1,19 +1,25 @@
-// 롯데하이마트 경기광주점 · 콘텐츠 검수 & 메타광고 통합 스튜디오 V6.2 (메타광고 멀티세트[릴스·캐러셀·단일이미지] + 초고속 CDN 직결 + 버전 격리)
+// 롯데하이마트 경기광주점 · 콘텐츠 검수 & 실제 게시 검증 통합 스튜디오 V6.4 (발행예정/게시확인/미게시감지 루프 + 메타광고 멀티세트 + 고속 CDN)
 const GAS_BRIDGE_SOURCE = String.raw`// ============================================================================
-// 롯데하이마트 경기광주점 Gemini ↔ Muse 교차검수 통합 브릿지 & 초고속 멀티소재 스트리밍 API (Apps Script V6.2)
-// ★ [메타광고 멀티세트 완벽 지원] 릴스 단독 / 이미지(4:5·1:1) / 캐러셀(카드뉴스 N장) / 복합 패키지(릴스+캐러셀+단일이미지)
-//   - meta_pair_bundle 단일 호출로 최초본·최종본 폴더(하위 세트 폴더 포함) + ad_meta.json 자동 매핑 및 버전 격리 캐시!
-// ★ [속도 5배 개선] status 시트 0.4초 즉시 응답 + post_pair_json 단일 왕복 + 구글 CDN 병렬 직결 + 새 작업 혼선 0% 격리
+// 롯데하이마트 경기광주점 Gemini ↔ Muse 교차검수 통합 브릿지 & 무승인 자동 격리 엔진 (Apps Script V6.4)
+// ★ [V6.4 핵심 — 사용자 동의창 0건 구버전 자동 격리(Auto-Quarantine)]
+//   - 수정본(v2, v3) 제작 시 '최종본/v2', '최종본/v3' 하위 폴더 자동 인식 및 5분 트리거 백그라운드에서
+//     밀려난 구버전과 완료된 임시 .bin 청크를 '99_수정본_삭제대기'로 조용히 이동(최초본 및 시트 활성 파일 100% 보호)
+// ★ [V6.3 통합 — 실제 게시 검증 루프]
+//   - 02_릴스_영상검수(V~Y열) · 03_블로그_원고검수(T~W열) 4개 열(발행예정시각/게시확인상태/확인시각/실제링크) 연동
+//   - 게시확인상태='미게시감지' 시 [미게시감지] 전용 제목으로 Gemini 제작방 재발행 신호 메일 자동 발송 (PII 마스킹)
+// ★ [V6.2 유지] 메타광고 멀티세트(릴스·캐러셀·단일이미지) meta_pair_bundle + 0.4초 초고속 status 응답
 // ============================================================================
 
 var SPREADSHEET_ID = "1HTZxIKDzDhL9DwpupAwHI_n9eNU5_7kNTeihoD4xbgQ";
 var MASTER_CROSSLOCK_ID = "1BHfwuJ7zMrWlItQGU35QZSdXAS62HRj8grDR_4fPzqs";
 var REELS_QUEUE_ID = "1rZnhmHqHYsWEeJvhI8LFuzPZuOUPW9q4zN1V_nHrWvQ";
 
-// 05_Muse_교차검수센터 하위 스테이징 루트 폴더 ID (드라이브 구조 자동 탐색용)
+// 05_Muse_교차검수센터 하위 스테이징 루트 및 99_수정본_삭제대기 폴더 ID
+var PLAN_STAGING_ROOT_ID = "1mVHIRs2DhTcyZaVzUZ8n3RC-gyi157w5";
 var REELS_STAGING_ROOT_ID = "18S2X4QxJ3ZB_gmO_Dtm1FrBJfhXfe1lC";
 var BLOG_STAGING_ROOT_ID = "1U13KREi_6F9sEah8U4vdCRPLuHDszPkN";
 var META_STAGING_ROOT_ID = "111QlMccDugDgBtb4ABzj8tPXk2nd9L8r";
+var REWORK_TRASH_FOLDER_ID = "1BWByLZpc1ZzL1odfSvdODEUwgzlQLkRU";
 
 // 웹앱에서 조회·미디어호출·푸시할 때 사용할 개인 관리자 비밀번호 (기본 1044)
 var ADMIN_PIN = "1044";
@@ -24,19 +30,19 @@ function authorizeDriveAndMail() {
   var ssName = SpreadsheetApp.openById(SPREADSHEET_ID).getName();
   var ping = UrlFetchApp.fetch("https://www.google.com/robots.txt", { muteHttpExceptions: true }).getResponseCode();
   var email = Session.getEffectiveUser().getEmail();
-  // 스테이징 루트 폴더를 링크 보유자 보기 가능으로 전환해 브라우저가 구글 CDN에서 0.3초 만에 이미지를 병렬 직결 로딩하도록 허용
   ensureAnyoneWithLinkView_(DriveApp.getFolderById(REELS_STAGING_ROOT_ID));
   ensureAnyoneWithLinkView_(DriveApp.getFolderById(BLOG_STAGING_ROOT_ID));
   ensureAnyoneWithLinkView_(DriveApp.getFolderById(META_STAGING_ROOT_ID));
-  Logger.log("V6.2 권한 및 고속 멀티세트 CDN 승인 완료! Drive=" + rootName + " / Sheet=" + ssName + " / Fetch=" + ping + " / User=" + email);
+  Logger.log("V6.4 권한·발행검증·자동격리 승인 완료! Drive=" + rootName + " / Sheet=" + ssName + " / Fetch=" + ping + " / User=" + email);
 }
 
-// V5.0/V6.2 탭별 1-based 컬럼 인덱스 매핑
+// V6.3 탭별 1-based 컬럼 인덱스 매핑 (기존 A~U / A~S 열 위치 100% 보존 + 릴스·블로그 우측 끝에 발행검증 4개 열 추가)
 var SHEET_CONFIGS = [
   {
     key: "plan",
     name: "01_주간계획안_검수",
     tag: "MUSE-주간기획",
+    stagingRootId: PLAN_STAGING_ROOT_ID,
     workDateCol: 2, targetCol: 3, revCol: 4, statusCol: 5,
     initLinkCol: 6, initSumCol: 7, initScoreCol: 8, initFeedbackCol: 9,
     finalLinkCol: 10, finalSumCol: 11, finalScoreCol: 12,
@@ -47,26 +53,33 @@ var SHEET_CONFIGS = [
     key: "reels",
     name: "02_릴스_영상검수",
     tag: "MUSE-릴스",
+    channelLabel: "인스타·페북 릴스",
+    stagingRootId: REELS_STAGING_ROOT_ID,
     workDateCol: 2, targetCol: 3, revCol: 4, statusCol: 5,
     initLinkCol: 6, initCoverCol: 7, initSumCol: 8, initScoreCol: 9, initFeedbackCol: 10,
     finalLinkCol: 11, finalCoverCol: 12, finalCdnCol: 13, finalSumCol: 14, finalScoreCol: 15, finalFeedbackCol: 16,
     geminiNoteCol: 17, lockOwnerCol: 18, tokenCol: 19, handledCol: 20, updatedCol: 21,
+    pubSchedCol: 22, pubVerifyStatusCol: 23, pubVerifyAtCol: 24, pubActualUrlCol: 25,
     signalTargets: ["수정요청", "최종승인", "수동확인보류"]
   },
   {
     key: "blog",
     name: "03_블로그_원고검수",
     tag: "MUSE-블로그",
+    channelLabel: "네이버 블로그",
+    stagingRootId: BLOG_STAGING_ROOT_ID,
     workDateCol: 2, targetCol: 3, revCol: 4, statusCol: 5,
     initLinkCol: 6, initJsonCol: 7, initSumCol: 8, initScoreCol: 9, initFeedbackCol: 10,
     finalLinkCol: 11, finalJsonCol: 12, finalSumCol: 13, finalScoreCol: 14,
     geminiNoteCol: 15, lockOwnerCol: 16, tokenCol: 17, handledCol: 18, updatedCol: 19,
+    pubSchedCol: 20, pubVerifyStatusCol: 21, pubVerifyAtCol: 22, pubActualUrlCol: 23,
     signalTargets: ["수정요청", "최종승인", "수동확인보류"]
   },
   {
     key: "meta",
     name: "04_메타광고_검수",
     tag: "MUSE-메타광고",
+    stagingRootId: META_STAGING_ROOT_ID,
     workDateCol: 2, targetCol: 3, adTypeCol: 4, revCol: 5, statusCol: 6, briefCol: 7,
     initLinkCol: 8, initMediaCol: 9, initSumCol: 10, initScoreCol: 11, initFeedbackCol: 12,
     finalLinkCol: 13, finalMediaCol: 14, finalSumCol: 15, finalScoreCol: 16,
@@ -90,6 +103,43 @@ function getCell_(row, col1Based) {
   return String(row[col1Based - 1] || "").trim();
 }
 
+// 고객 개인정보(휴대폰 번호·이메일 등) 메일 유출 원천 차단 (매장 대표번호 031-767-1044만 예외 허용)
+function sanitizeNoPii_(text) {
+  var s = String(text || "");
+  if (!s) return "";
+  s = s.replace(/01[016789][-\s.]?\d{3,4}[-\s.]?\d{4}/g, "[고객연락처마스킹]");
+  s = s.replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, function(m) {
+    return /himart|wjpreed|preed/i.test(m) ? m : "[이메일마스킹]";
+  });
+  return s;
+}
+
+function maskPiiSafe_(text) {
+  return sanitizeNoPii_(text);
+}
+
+// "2026-12-25 16:51:00" 또는 "2026-12-25T16:51:00+09:00" -> "16:51" 추출
+function extractShortTime_(schedStr) {
+  var s = String(schedStr || "").trim();
+  var m = s.match(/(\d{1,2}:\d{2})(?::\d{2})?/);
+  if (m) {
+    var parts = m[1].split(":");
+    return ("0" + parts[0]).slice(-2) + ":" + parts[1];
+  }
+  return s || "예정시각미상";
+}
+
+function normalizeSchedDateTime_(schedStr) {
+  var s = String(schedStr || "").trim();
+  if (!s) return "";
+  var m = s.match(/(202\d-\d{2}-\d{2})[T\s]+(\d{1,2}:\d{2})/);
+  if (m) {
+    var hm = m[2].split(":");
+    return m[1] + " " + ("0" + hm[0]).slice(-2) + ":" + hm[1];
+  }
+  return s;
+}
+
 function extractDriveId_(val) {
   var s = String(val || "").trim();
   if (!s) return "";
@@ -110,45 +160,260 @@ function ensureAnyoneWithLinkView_(fileOrFolder) {
   } catch (e) {}
 }
 
-// 드라이브 권한 확인도 CacheService에 10분간 캐싱해 매번 DriveApp 호출 지연 제거
 function checkDriveAccess_() {
   try {
     var cache = CacheService.getScriptCache();
-    var cachedFlag = cache.get("V62_DRIVE_AUTH_OK");
+    var cachedFlag = cache.get("V64_DRIVE_AUTH_OK");
     if (cachedFlag === "1") {
       return { authorized: true, error: "" };
     }
     DriveApp.getFolderById(BLOG_STAGING_ROOT_ID).getName();
-    cache.put("V62_DRIVE_AUTH_OK", "1", 600);
+    cache.put("V64_DRIVE_AUTH_OK", "1", 600);
     return { authorized: true, error: "" };
   } catch (err) {
     return { authorized: false, error: String(err) };
   }
 }
 
+// 버전 문자열 파싱 ('v2', 'META-20261225-01_v2', 'META-..._01_reels_v2.mp4' -> 2)
+function parseRevisionTagFromName_(name, isFolder) {
+  var s = String(name || "").trim();
+  if (!s) return 0;
+  if (isFolder) {
+    var mf = s.match(/(?:^|[_\-\s])v(\d+)(?:$|[_\-\s])/i);
+    return mf ? parseInt(mf[1], 10) : 0;
+  }
+  var mFile = s.match(/(?:^|[_\-])v(\d+)(?=[._\-]|$)/i);
+  return mFile ? parseInt(mFile[1], 10) : 0;
+}
+
+function getOrCreateQuarantineBucket_(trashRoot, bucketName) {
+  var it = trashRoot.getFoldersByName(bucketName);
+  if (it.hasNext()) return it.next();
+  return trashRoot.createFolder(bucketName);
+}
+
+// 날짜 폴더 아래 원본 '최종본' 컨테이너 폴더 자체를 반환
+function findRawFinalContainer_(rootFolderId, dateStr) {
+  var m = String(dateStr || "").match(/(202\d-\d{2}-\d{2})/);
+  if (!m || !rootFolderId || typeof DriveApp === "undefined") return null;
+  try {
+    var root = DriveApp.getFolderById(rootFolderId);
+    var dateFolders = root.getFoldersByName(m[1]);
+    if (!dateFolders.hasNext()) return null;
+    var sub = dateFolders.next().getFoldersByName("최종본");
+    return sub.hasNext() ? sub.next() : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// ★ [V6.4 핵심] 사용자 동의창 없이 밀려난 이전 중간 수정본(v2 등)과 완료된 .bin 청크를 99_수정본_삭제대기로 자동 격리
+function autoQuarantineSupersededRevisions_(ssOpt, forceRescan) {
+  var summary = { ok: true, movedFolders: [], movedFiles: [], movedChunks: [], skippedCached: 0, errors: [] };
+  if (typeof DriveApp === "undefined") return summary;
+  try {
+    var ss = ssOpt || SpreadsheetApp.openById(SPREADSHEET_ID);
+    var trashRoot = DriveApp.getFolderById(REWORK_TRASH_FOLDER_ID);
+    var cache = (typeof CacheService !== "undefined" && CacheService.getScriptCache) ? CacheService.getScriptCache() : null;
+
+    var allTabRows = [];
+    var protectedIds = {};
+    protectedIds[PLAN_STAGING_ROOT_ID] = true;
+    protectedIds[REELS_STAGING_ROOT_ID] = true;
+    protectedIds[BLOG_STAGING_ROOT_ID] = true;
+    protectedIds[META_STAGING_ROOT_ID] = true;
+    protectedIds[REWORK_TRASH_FOLDER_ID] = true;
+
+    var linkCols = ["initLinkCol", "initMediaCol", "initCoverCol", "initJsonCol", "finalLinkCol", "finalMediaCol", "finalCoverCol", "finalJsonCol"];
+    for (var c = 0; c < SHEET_CONFIGS.length; c++) {
+      var cfg = SHEET_CONFIGS[c];
+      var sheet = ss.getSheetByName(cfg.name);
+      if (!sheet || sheet.getLastRow() < 2) continue;
+      var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+      allTabRows.push({ cfg: cfg, rows: rows });
+      for (var r = 0; r < rows.length; r++) {
+        for (var lc = 0; lc < linkCols.length; lc++) {
+          var colIdx = cfg[linkCols[lc]];
+          if (!colIdx) continue;
+          var did = extractDriveId_(getCell_(rows[r], colIdx));
+          if (did) protectedIds[did] = true;
+        }
+      }
+    }
+
+    for (var t = 0; t < allTabRows.length; t++) {
+      var tabObj = allTabRows[t];
+      var tCfg = tabObj.cfg;
+      var tRows = tabObj.rows;
+
+      for (var i = 0; i < tRows.length; i++) {
+        var row = tRows[i];
+        var itemId = getCell_(row, 1);
+        if (!itemId) continue;
+        var currentRev = parseInt(getCell_(row, tCfg.revCol) || "0", 10) || 0;
+        var status = getCell_(row, tCfg.statusCol);
+        var isCompleted = (status === "발행예정" || status === "발행완료" || status === "교차잠금반영완료");
+
+        if (currentRev < 2 && !isCompleted) continue;
+        if (status === "수정요청" && currentRev < 3) continue;
+
+        var finalLinkId = extractDriveId_(getCell_(row, tCfg.finalLinkCol));
+        var finalMediaId = extractDriveId_(getCell_(row, tCfg.finalMediaCol || tCfg.finalJsonCol || tCfg.finalCoverCol));
+        var sigKey = "V64_Q_" + itemId + "_v" + currentRev + "_" + status + "_" + (finalLinkId || finalMediaId || "").slice(0, 16);
+        if (!forceRescan && cache && cache.get(sigKey) === "1") {
+          summary.skippedCached++;
+          continue;
+        }
+
+        var finalContainer = null;
+        var activeVersionSubfolderId = "";
+        var candidateId = finalLinkId || finalMediaId;
+        if (candidateId) {
+          try {
+            var item = DriveApp.getFileById(candidateId);
+            var mime = String(item.getMimeType() || "");
+            var folderCursor = (mime === "application/vnd.google-apps.folder")
+              ? DriveApp.getFolderById(candidateId)
+              : (item.getParents && item.getParents().hasNext() ? item.getParents().next() : null);
+
+            if (folderCursor) {
+              var fName = String(folderCursor.getName() || "");
+              if (fName === "최초본") {
+                folderCursor = null;
+              } else if (fName === "최종본") {
+                finalContainer = folderCursor;
+              } else if (parseRevisionTagFromName_(fName, true) > 0) {
+                activeVersionSubfolderId = folderCursor.getId();
+                protectedIds[activeVersionSubfolderId] = true;
+                var pIt = folderCursor.getParents ? folderCursor.getParents() : null;
+                if (pIt && pIt.hasNext()) {
+                  var pFld = pIt.next();
+                  if (String(pFld.getName() || "") === "최종본") {
+                    finalContainer = pFld;
+                  }
+                }
+              }
+            }
+          } catch (eFind) {}
+        }
+
+        if (!finalContainer && tCfg.stagingRootId) {
+          var dateHint = getCell_(row, tCfg.workDateCol) || getCell_(row, tCfg.targetCol);
+          finalContainer = findRawFinalContainer_(tCfg.stagingRootId, dateHint);
+        }
+        if (!finalContainer || String(finalContainer.getName() || "") === "최초본" || typeof finalContainer.getFiles !== "function") {
+          continue;
+        }
+
+        if (currentRev >= 3 && typeof finalContainer.getFolders === "function") {
+          var subIt = finalContainer.getFolders();
+          var subFolders = [];
+          while (subIt.hasNext()) subFolders.push(subIt.next());
+          for (var sf = 0; sf < subFolders.length; sf++) {
+            var subFld = subFolders[sf];
+            var subId = subFld.getId();
+            var subName = String(subFld.getName() || "");
+            if (subId === activeVersionSubfolderId || protectedIds[subId]) continue;
+            var subVer = parseRevisionTagFromName_(subName, true);
+            if (subVer > 0 && subVer < currentRev) {
+              var newFolderTitle = itemId + "_v" + subVer + "_중간수정본";
+              try {
+                if (subName.indexOf(itemId) === -1) subFld.setName(newFolderTitle);
+              } catch (eRename) {}
+              subFld.moveTo(trashRoot);
+              summary.movedFolders.push(newFolderTitle + " (" + subId + ")");
+            }
+          }
+        }
+
+        var fileIt = finalContainer.getFiles();
+        var directFiles = [];
+        while (fileIt.hasNext()) directFiles.push(fileIt.next());
+        for (var df = 0; df < directFiles.length; df++) {
+          var dFile = directFiles[df];
+          var dId = dFile.getId();
+          var dName = String(dFile.getName() || "");
+          if (protectedIds[dId]) continue;
+
+          if (isCompleted && (/\.bin$/i.test(dName) || /\.part\d*$/i.test(dName))) {
+            var chunkBucket = getOrCreateQuarantineBucket_(trashRoot, itemId + "_임시분할청크");
+            dFile.moveTo(chunkBucket);
+            summary.movedChunks.push(dName);
+            continue;
+          }
+
+          if (currentRev >= 3) {
+            var fVer = parseRevisionTagFromName_(dName, false);
+            if (fVer > 0 && fVer < currentRev) {
+              var verBucket = getOrCreateQuarantineBucket_(trashRoot, itemId + "_v" + fVer + "_중간수정본");
+              dFile.moveTo(verBucket);
+              summary.movedFiles.push(dName);
+            }
+          }
+        }
+
+        if (isCompleted && activeVersionSubfolderId) {
+          try {
+            var actFld = DriveApp.getFolderById(activeVersionSubfolderId);
+            var actIt = actFld.getFiles();
+            var actFiles = [];
+            while (actIt.hasNext()) actFiles.push(actIt.next());
+            for (var af = 0; af < actFiles.length; af++) {
+              var aFile = actFiles[af];
+              var aName = String(aFile.getName() || "");
+              if (!protectedIds[aFile.getId()] && (/\.bin$/i.test(aName) || /\.part\d*$/i.test(aName))) {
+                var cBucket = getOrCreateQuarantineBucket_(trashRoot, itemId + "_임시분할청크");
+                aFile.moveTo(cBucket);
+                summary.movedChunks.push(aName);
+              }
+            }
+          } catch (eChunk) {}
+        }
+
+        if (cache) {
+          try { cache.put(sigKey, "1", 21600); } catch (eCache) {}
+        }
+      }
+    }
+  } catch (err) {
+    summary.ok = false;
+    summary.errors.push(String(err));
+  }
+  return summary;
+}
+
+function quarantineSupersededNow() {
+  var res = autoQuarantineSupersededRevisions_(null, true);
+  Logger.log("V6.4 무승인 구버전 자동 격리 결과: " + JSON.stringify(res));
+  return res;
+}
+
 function scanAndSendMuseSignals() {
   var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
   var recipient = Session.getEffectiveUser().getEmail();
+
+  // ★ 0순위: [V6.4 무승인 자동 격리] 밀려난 중간 수정본(v2 등)을 동의창 없이 99_수정본_삭제대기로 자동 수거
+  autoQuarantineSupersededRevisions_(ss, false);
 
   for (var c = 0; c < SHEET_CONFIGS.length; c++) {
     var cfg = SHEET_CONFIGS[c];
     var sheet = ss.getSheetByName(cfg.name);
     if (!sheet || sheet.getLastRow() < 2) continue;
 
-    var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+    var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getDisplayValues
+      ? sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getDisplayValues()
+      : sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+
     for (var r = 0; r < rows.length; r++) {
       var row = rows[r];
       var itemId = getCell_(row, 1);
+      if (!itemId) continue;
+
       var targetInfo = getCell_(row, cfg.targetCol) || getCell_(row, cfg.workDateCol);
-      var rev = getCell_(row, cfg.revCol) || (cfg.key === "meta" ? "0" : "1");
+      var rev = String(getCell_(row, cfg.revCol) || (cfg.key === "meta" ? "0" : "1")).replace(/\.0$/, "");
       var status = getCell_(row, cfg.statusCol);
       var lastToken = getCell_(row, cfg.tokenCol);
-
-      if (!itemId || cfg.signalTargets.indexOf(status) === -1) continue;
-
-      var currentToken = itemId + ":v" + rev + ":" + status;
-      if (lastToken && lastToken.indexOf(currentToken) === 0) continue;
-
       var activeLink = getCell_(row, cfg.finalLinkCol) || getCell_(row, cfg.initLinkCol);
       var activeSummary = getCell_(row, cfg.finalSumCol) || getCell_(row, cfg.initSumCol) || (cfg.briefCol ? getCell_(row, cfg.briefCol) : "");
       var activeScore = getCell_(row, cfg.finalScoreCol) || getCell_(row, cfg.initScoreCol);
@@ -156,8 +421,34 @@ function scanAndSendMuseSignals() {
       if (cfg.key === "meta" && status === "제작의뢰") {
         activeFeedback = "[광고유형: " + (getCell_(row, cfg.adTypeCol) || "패키지") + "]\n" + getCell_(row, cfg.briefCol);
       } else {
-        activeFeedback = (cfg.finalFeedbackCol ? getCell_(row, cfg.finalFeedbackCol) : "") || getCell_(row, cfg.initFeedbackCol);
+        var fMemo = cfg.finalFeedbackCol ? getCell_(row, cfg.finalFeedbackCol) : "";
+        var iMemo = getCell_(row, cfg.initFeedbackCol);
+        activeFeedback = (fMemo && iMemo && fMemo !== iMemo) ? (fMemo + "\n" + iMemo) : (fMemo || iMemo);
       }
+
+      // ★ 1순위: [V6.3 실제 게시 검증 루프] 게시확인상태가 '미게시감지'인 경우 전용 미게시 신호 메일 발송!
+      if (cfg.pubVerifyStatusCol && status !== "수동확인보류") {
+        var pubVerifyStatus = getCell_(row, cfg.pubVerifyStatusCol);
+        if (pubVerifyStatus === "미게시감지") {
+          var pubSchedRaw = normalizeSchedDateTime_(getCell_(row, cfg.pubSchedCol) || targetInfo);
+          var pubVerifyAt = normalizeSchedDateTime_(getCell_(row, cfg.pubVerifyAtCol));
+          var unpostedToken = itemId + ":v" + rev + ":미게시감지:" + (pubVerifyAt || pubSchedRaw || "1");
+          if (!lastToken || lastToken.indexOf(unpostedToken) !== 0) {
+            sendUnpostedSignalMail_(
+              recipient, cfg, itemId, pubSchedRaw || targetInfo, pubVerifyAt,
+              rev, status, activeLink, activeSummary, activeFeedback, ss.getUrl(), ""
+            );
+            sheet.getRange(r + 2, cfg.tokenCol).setValue(unpostedToken);
+          }
+          continue;
+        }
+      }
+
+      // ★ 2순위: 기존 검수 판정(수정요청 / 최종승인 / 수동확인보류 / 제작의뢰) 신호 메일 발송
+      if (cfg.signalTargets.indexOf(status) === -1) continue;
+
+      var currentToken = itemId + ":v" + rev + ":" + status;
+      if (lastToken && lastToken.indexOf(currentToken) === 0) continue;
 
       sendSignalMail_(recipient, cfg, itemId, targetInfo, rev, status, activeScore, activeLink, activeSummary, activeFeedback, ss.getUrl(), "");
       sheet.getRange(r + 2, cfg.tokenCol).setValue(currentToken);
@@ -174,9 +465,30 @@ function sendSignalMail_(recipient, cfg, itemId, targetInfo, rev, status, score,
     + "상태: " + status + (pushBadge ? (" (" + pushBadge + ")") : "") + "\n"
     + "점수: " + (score || "-") + "\n"
     + "파일/폴더링크: " + (fileLink || "-") + "\n"
-    + "요약: " + (summary || "-") + "\n\n"
-    + "[Muse 의뢰서 / 검수 피드백 / 지시사항]\n" + (feedback || "특이사항 없음 - 즉시 진행") + "\n\n"
-    + "통합 검수 시트(V5.0): " + sheetUrl;
+    + "요약: " + sanitizeNoPii_(summary || "-") + "\n\n"
+    + "[Muse 의뢰서 / 검수 피드백 / 지시사항]\n" + sanitizeNoPii_(feedback || "특이사항 없음 - 즉시 진행") + "\n\n"
+    + "통합 검수 시트: " + sheetUrl;
+  GmailApp.sendEmail(recipient, subject, body);
+}
+
+// ★ [신규 V6.3] 기존 검수 신호와 제목으로 명확히 구분되는 미게시감지 전용 긴급 복구 메일
+// 제목 포맷 예: [미게시감지] BLOG-20261225 16:51 예정 / 네이버 블로그 미게시
+function sendUnpostedSignalMail_(recipient, cfg, itemId, pubSched, pubVerifyAt, rev, status, fileLink, summary, feedback, sheetUrl, pushBadge) {
+  var shortTime = extractShortTime_(pubSched);
+  var chLabel = cfg.channelLabel || cfg.name;
+  var badgePart = pushBadge ? (" [" + pushBadge + "]") : "";
+  var subject = "[미게시감지] " + itemId + " " + shortTime + " 예정 / " + chLabel + " 미게시" + badgePart;
+  var body = "신호유형: 미게시감지 (실제 채널 미노출 긴급 원인 확인 및 재발행 요청)\n"
+    + "채널: " + cfg.name + " (" + chLabel + ")\n"
+    + "항목ID: " + itemId + " (v" + rev + ")\n"
+    + "검수상태: " + (status || "발행예정") + "\n"
+    + "발행예정시각: " + (pubSched || "-") + "\n"
+    + "게시확인상태: 미게시감지\n"
+    + "Muse확인시각: " + (pubVerifyAt || "-") + "\n"
+    + "승인본 파일/폴더링크: " + (fileLink || "-") + "\n"
+    + "요약: " + sanitizeNoPii_(summary || "-") + "\n\n"
+    + "[Muse 미게시 감지 기록 / 피드백]\n" + sanitizeNoPii_(feedback || (chLabel + " " + shortTime + " 예정 게시물 미노출 감지 - 즉시 재발행 또는 원인 확인 요망")) + "\n\n"
+    + "통합 검수 시트: " + sheetUrl;
   GmailApp.sendEmail(recipient, subject, body);
 }
 
@@ -186,7 +498,26 @@ function jsonResponse_(obj) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
-// 드라이브 스테이징 루트 / YYYY-MM-DD / 최초본·최종본 하위 폴더 자동 탐색
+function pickLatestVersionSubfolderIfPresent_(folder) {
+  if (!folder || typeof folder.getFolders !== "function") return folder;
+  try {
+    var subIt = folder.getFolders();
+    var bestFolder = null;
+    var bestVer = 0;
+    while (subIt.hasNext()) {
+      var sf = subIt.next();
+      var vNum = parseRevisionTagFromName_(sf.getName(), true);
+      if (vNum > bestVer) {
+        bestVer = vNum;
+        bestFolder = sf;
+      }
+    }
+    return bestFolder || folder;
+  } catch (e) {
+    return folder;
+  }
+}
+
 function findStagingSubfolder_(rootFolderId, dateStr, versionLabel) {
   var m = String(dateStr || "").match(/(202\d-\d{2}-\d{2})/);
   if (!m || !rootFolderId) return null;
@@ -197,7 +528,10 @@ function findStagingSubfolder_(rootFolderId, dateStr, versionLabel) {
     var dateFolder = dateFolders.next();
     if (versionLabel) {
       var sub = dateFolder.getFoldersByName(versionLabel);
-      if (sub.hasNext()) return sub.next();
+      if (sub.hasNext()) {
+        var found = sub.next();
+        return (versionLabel === "최종본") ? pickLatestVersionSubfolderIfPresent_(found) : found;
+      }
     }
     return dateFolder;
   } catch (e) {
@@ -205,7 +539,6 @@ function findStagingSubfolder_(rootFolderId, dateStr, versionLabel) {
   }
 }
 
-// 개별 이미지 실패 시에만 호출되는 폴백 Base64 프록시
 function serveDriveImageBase64_(fileIdOrUrl, maxWidth) {
   var fid = extractDriveId_(fileIdOrUrl);
   if (!fid) return { ok: false, error: "INVALID_FILE_ID" };
@@ -252,7 +585,6 @@ function serveDriveImageBase64_(fileIdOrUrl, maxWidth) {
   }
 }
 
-// 릴스·메타광고 영상 고속 직접 스트리밍 URL 우선 개통(fast_only=1 지원) + 필요 시 Base64 폴백
 function serveDriveVideoBase64_(fileOrFolderId, dateHint, versionLabel, fastOnly) {
   var id = extractDriveId_(fileOrFolderId);
   try {
@@ -332,12 +664,10 @@ function serveDriveVideoBase64_(fileOrFolderId, dateHint, versionLabel, fastOnly
   }
 }
 
-// ============================================================================
-// ★ [신규 V6.2] 메타광고 멀티소재 세트 번들러 (릴스 단독 / 이미지 4:5·1:1 / 캐러셀 N장 / 복합 패키지 모두 자동 조립!)
-// - 폴더 직속 파일은 물론 하위 세트 폴더(01_릴스, 02_캐러셀, 03_단일이미지 등)까지 1단계 자동 스캔
-// - *_ad_meta.json(또는 meta.json)이 있으면 creatives 배열과 파일명 1:1 정밀 매칭, 없어도 파일명 패턴으로 완벽 자동 그룹핑!
-// ============================================================================
 function collectMetaFolderInventory_(folder) {
+  if (folder && typeof folder.getName === "function" && String(folder.getName() || "") === "최종본") {
+    folder = pickLatestVersionSubfolderIfPresent_(folder);
+  }
   ensureAnyoneWithLinkView_(folder);
   var allFiles = [];
   var jsonMetaObj = null;
@@ -349,7 +679,7 @@ function collectMetaFolderInventory_(folder) {
       var f = it.next();
       var nm = String(f.getName() || "");
       var mt = String(f.getMimeType() || "");
-      if (/\.bin$/i.test(nm)) continue; // 분할 청크 제외
+      if (/\.bin$/i.test(nm)) continue;
       if ((mt.indexOf("json") !== -1 || /\.json$/i.test(nm)) && !jsonMetaObj) {
         try {
           var parsed = JSON.parse(f.getBlob().getDataAsString("UTF-8"));
@@ -419,7 +749,6 @@ function buildMetaCreativeDescriptor_(idx, rawMetaCreative, matchedFiles) {
   if (videos.length > 0 || /릴스|reel|video|영상/i.test(fmtStr)) {
     kind = "reels";
   } else if (images.length >= 3 || /캐러셀|카드|carousel|슬라이드/i.test(fmtStr) || images.some(function(im) { return /carousel|card|slide/i.test(im.name); })) {
-    // 단, 4:5와 1:1 2장만 있는 단일 이미지 비율 세트는 image로 유지
     var allRatioVariants = images.length === 2 && images.some(function(x) { return /4x5/i.test(x.name); }) && images.some(function(x) { return /1x1/i.test(x.name); });
     kind = allRatioVariants ? "image" : (images.length >= 2 && (/캐러셀|카드|carousel|slide/i.test(fmtStr) || images.some(function(im) { return /carousel|card|slide/i.test(im.name); })) ? "carousel" : (images.length >= 3 ? "carousel" : "image"));
   }
@@ -492,7 +821,6 @@ function serveDriveMetaVersionBundle_(folderOrFileId, fallbackMediaId, dateHint,
     var creatives = [];
     var usedIds = {};
 
-    // 1순위: ad_meta.json 내 creatives 매니페스트 정밀 매핑
     if (metaJson && Array.isArray(metaJson.creatives) && metaJson.creatives.length > 0) {
       for (var c = 0; c < metaJson.creatives.length; c++) {
         var mc = metaJson.creatives[c];
@@ -512,14 +840,12 @@ function serveDriveMetaVersionBundle_(folderOrFileId, fallbackMediaId, dateHint,
       }
     }
 
-    // 2순위: 매니페스트가 없거나 매니페스트에 적히지 않은 나머지 파일 자동 그룹핑 (릴스 / 캐러셀 / 단일 이미지 세트)
     var remaining = [];
     for (var r = 0; r < files.length; r++) {
       if (!usedIds[files[r].id]) remaining.push(files[r]);
     }
 
     if (remaining.length > 0) {
-      // 하위 폴더(groupHint) 또는 파일명 세트 번호(_01_, _02_, _03_) 또는 유형(reels / carousel / single)별 스마트 분류
       var reelGroup = [];
       var carouselBuckets = {};
       var imageBuckets = {};
@@ -551,7 +877,6 @@ function serveDriveMetaVersionBundle_(folderOrFileId, fallbackMediaId, dateHint,
       var iKeys = Object.keys(imageBuckets).sort();
       for (var ik = 0; ik < iKeys.length; ik++) {
         var iArr = imageBuckets[iKeys[ik]];
-        // 이미지 버킷 안에 3장 이상 연속 번호 파일이 들어있고 4x5/1x1 쌍이 아니면 캐러셀로 자동 승격
         var is45and11 = iArr.length === 2 && iArr.some(function(x) { return /4x5/i.test(x.name); }) && iArr.some(function(x) { return /1x1/i.test(x.name); });
         var fmtLabel = (!is45and11 && iArr.length >= 3)
           ? ("캐러셀 카드 세트 (" + iArr.length + "장)")
@@ -589,7 +914,7 @@ function serveDriveMetaPairBundle_(params) {
   var dateHint = String(params.date || "").trim();
   var hasFinal = Boolean(finalFolder || finalMedia || parseInt(rev, 10) > 1);
 
-  var cacheKey = "V62_META_" + [itemId, rev, updatedAt, initFolder || initMedia, finalFolder || finalMedia].join("|").slice(0, 220);
+  var cacheKey = "V64_META_" + [itemId, rev, updatedAt, initFolder || initMedia, finalFolder || finalMedia].join("|").slice(0, 220);
   var cache = CacheService.getScriptCache();
   var hit = cache.get(cacheKey);
   if (hit) {
@@ -627,7 +952,6 @@ function serveDriveMetaPairBundle_(params) {
   return out;
 }
 
-// 드라이브 폴더 내 draft_preview.md + 이미지들로 post_data 자동 복원 (post_data.json 누락 대비)
 function buildFallbackPostFromFolder_(folder) {
   if (!folder) return null;
   ensureAnyoneWithLinkView_(folder);
@@ -692,7 +1016,6 @@ function buildFallbackPostFromFolder_(folder) {
   };
 }
 
-// 드라이브 post_data.json + 폴더 링크보기 자동 개통 + 이미지 drive_id 100% 바인딩
 function serveDrivePostJson_(fileOrFolderId, optionalFolderId, dateHint, versionLabel) {
   var id = extractDriveId_(fileOrFolderId);
   var folderId = extractDriveId_(optionalFolderId);
@@ -793,7 +1116,7 @@ function serveDrivePostPairJson_(params) {
   var dateHint = String(params.date || "").trim();
   var hasFinal = Boolean(finalId || finalFolder || parseInt(rev, 10) > 1);
 
-  var cacheKey = "V62_PAIR_" + [itemId, rev, updatedAt, initId || initFolder, finalId || finalFolder].join("|").slice(0, 220);
+  var cacheKey = "V64_PAIR_" + [itemId, rev, updatedAt, initId || initFolder, finalId || finalFolder].join("|").slice(0, 220);
   var cache = CacheService.getScriptCache();
   var hit = cache.get(cacheKey);
   if (hit) {
@@ -849,6 +1172,9 @@ function doGet(e) {
   if (action === "status") {
     return jsonResponse_(readAllInspectionData_());
   }
+  if (action === "quarantine_old") {
+    return jsonResponse_(autoQuarantineSupersededRevisions_(null, true));
+  }
   if (action === "meta_pair_bundle") {
     return jsonResponse_(serveDriveMetaPairBundle_(params));
   }
@@ -892,6 +1218,7 @@ function doPost(e) {
 
   var action = String(payload.action || "").trim();
   if (action === "status") return jsonResponse_(readAllInspectionData_());
+  if (action === "quarantine_old") return jsonResponse_(autoQuarantineSupersededRevisions_(null, true));
   if (action === "meta_pair_bundle") return jsonResponse_(serveDriveMetaPairBundle_(payload));
   if (action === "post_pair_json") return jsonResponse_(serveDrivePostPairJson_(payload));
   if (action === "post_json") return jsonResponse_(serveDrivePostJson_(payload.id || payload.url || "", payload.folder || "", payload.date || "", payload.ver || ""));
@@ -909,7 +1236,7 @@ function doPost(e) {
   var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
   var recipient = Session.getEffectiveUser().getEmail();
   var nowKst = Utilities.formatDate(new Date(), "Asia/Seoul", "yyyy-MM-dd HH:mm:ss");
-  var todayStr = Utilities.formatDate(new Date(), "Asia/Seoul", "yyyy-MM-dd");
+  var todayStr = nowKst.slice(0, 10);
 
   if (action === "create_meta_brief") {
     var metaCfg = SHEET_CONFIGS[3];
@@ -918,7 +1245,7 @@ function doPost(e) {
 
     var targetDate = String(payload.targetDate || todayStr).trim();
     var adType = String(payload.adType || "패키지(릴스+캐러셀+이미지)").trim();
-    var briefText = String(payload.brief || "").trim();
+    var briefText = sanitizeNoPii_(String(payload.brief || "").trim());
     if (!briefText) return jsonResponse_({ ok: false, error: "EMPTY_BRIEF", message: "메타광고 제작 의뢰 내용을 입력해 주세요." });
 
     var compactDate = targetDate.slice(0, 10).replace(/-/g, "");
@@ -962,7 +1289,9 @@ function doPost(e) {
     return jsonResponse_({ ok: false, error: "EMPTY_SHEET", message: "검수 시트에 등록된 행이 없습니다." });
   }
 
-  var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+  var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getDisplayValues
+    ? sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getDisplayValues()
+    : sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
   var targetRowNum = -1;
   var rowData = null;
   for (var r = rows.length - 1; r >= 0; r--) {
@@ -977,7 +1306,7 @@ function doPost(e) {
   }
 
   var targetInfo = getCell_(rowData, cfg.targetCol) || getCell_(rowData, cfg.workDateCol);
-  var rev = getCell_(rowData, cfg.revCol) || "1";
+  var rev = String(getCell_(rowData, cfg.revCol) || "1").replace(/\.0$/, "");
   var curStatus = getCell_(rowData, cfg.statusCol) || "검수대기";
   var activeLink = getCell_(rowData, cfg.finalLinkCol) || getCell_(rowData, cfg.initLinkCol);
   var activeSummary = getCell_(rowData, cfg.finalSumCol) || getCell_(rowData, cfg.initSumCol) || (cfg.briefCol ? getCell_(rowData, cfg.briefCol) : "");
@@ -989,14 +1318,66 @@ function doPost(e) {
   } else {
     existingFeedback = (cfg.finalFeedbackCol ? getCell_(rowData, cfg.finalFeedbackCol) : "") || getCell_(rowData, cfg.initFeedbackCol) || getCell_(rowData, cfg.geminiNoteCol);
   }
-  var feedback = String(payload.feedback || existingFeedback || "").trim();
+  var feedback = sanitizeNoPii_(String(payload.feedback || existingFeedback || "").trim());
+
+  // ★ [신규 V6.3] 웹앱에서 원클릭 [미게시 감지 · 즉시 재발행 신호 발송] 실행 시
+  if (action === "report_unposted") {
+    if (!cfg.pubVerifyStatusCol) {
+      return jsonResponse_({ ok: false, error: "UNSUPPORTED_TAB", message: "릴스·블로그 항목에서만 미게시 재발행 신호를 보낼 수 있습니다." });
+    }
+    var pubSched = normalizeSchedDateTime_(getCell_(rowData, cfg.pubSchedCol) || targetInfo);
+    var checkStamp = nowKst.slice(0, 16);
+    var unpostLine = "[미게시감지 " + checkStamp + "] " + (cfg.channelLabel || cfg.name) + " " + extractShortTime_(pubSched) + " 예정 게시물 미노출 확인" + (payload.feedback ? (" - " + sanitizeNoPii_(payload.feedback)) : "");
+    var prevFb = feedbackColToWrite ? getCell_(rowData, feedbackColToWrite) : "";
+    var mergedFb = prevFb ? (prevFb + "\n" + unpostLine) : unpostLine;
+
+    if (feedbackColToWrite) sheet.getRange(targetRowNum, feedbackColToWrite).setValue(mergedFb);
+    sheet.getRange(targetRowNum, cfg.statusCol).setValue("발행예정");
+    if (cfg.pubSchedCol && !getCell_(rowData, cfg.pubSchedCol)) {
+      sheet.getRange(targetRowNum, cfg.pubSchedCol).setValue(pubSched);
+    }
+    sheet.getRange(targetRowNum, cfg.pubVerifyStatusCol).setValue("미게시감지");
+    sheet.getRange(targetRowNum, cfg.pubVerifyAtCol).setValue(checkStamp);
+    sheet.getRange(targetRowNum, cfg.handledCol).setValue("");
+    var manualUnpostToken = itemId + ":v" + rev + ":미게시감지:" + checkStamp;
+    sheet.getRange(targetRowNum, cfg.tokenCol).setValue(manualUnpostToken);
+    sheet.getRange(targetRowNum, cfg.updatedCol).setValue(nowKst);
+
+    sendUnpostedSignalMail_(
+      recipient, cfg, itemId, pubSched, checkStamp, rev, "발행예정",
+      activeLink, activeSummary, mergedFb, ss.getUrl(), ""
+    );
+    return jsonResponse_({
+      ok: true,
+      message: "[미게시감지] " + itemId + " 재발행 신호 메일을 발송하고 Gemini 제작방을 깨웠습니다.",
+      updatedAt: nowKst
+    });
+  }
 
   if (action === "resend_last_mail") {
-    var stamp = Utilities.formatDate(new Date(), "Asia/Seoul", "HHmmss");
-    var resendToken = itemId + ":v" + rev + ":" + curStatus + ":repush_" + stamp;
-    if (["제작의뢰", "검수대기", "검수중", "수정요청", "재검수대기", "최종승인"].indexOf(curStatus) !== -1) {
-      sheet.getRange(targetRowNum, cfg.handledCol).setValue("");
+    var stamp = nowKst.slice(11, 19).replace(/:/g, "") || "repush";
+    var curVerifySt = cfg.pubVerifyStatusCol ? getCell_(rowData, cfg.pubVerifyStatusCol) : "";
+    sheet.getRange(targetRowNum, cfg.handledCol).setValue("");
+
+    if (curVerifySt === "미게시감지") {
+      var pubSched2 = normalizeSchedDateTime_(getCell_(rowData, cfg.pubSchedCol) || targetInfo);
+      var verifyAt2 = normalizeSchedDateTime_(getCell_(rowData, cfg.pubVerifyAtCol)) || nowKst.slice(0, 16);
+      var resendUnpostToken = itemId + ":v" + rev + ":미게시감지:" + verifyAt2 + ":repush_" + stamp;
+      sheet.getRange(targetRowNum, cfg.tokenCol).setValue(resendUnpostToken);
+      sheet.getRange(targetRowNum, cfg.updatedCol).setValue(nowKst);
+
+      sendUnpostedSignalMail_(
+        recipient, cfg, itemId, pubSched2, verifyAt2, rev, curStatus,
+        activeLink, activeSummary, feedback, ss.getUrl(), "재발송푸시"
+      );
+      return jsonResponse_({
+        ok: true,
+        message: "[미게시감지] " + itemId + " 재발행 요청 신호 메일을 다시 발송했습니다.",
+        updatedAt: nowKst
+      });
     }
+
+    var resendToken = itemId + ":v" + rev + ":" + curStatus + ":repush_" + stamp;
     sheet.getRange(targetRowNum, cfg.tokenCol).setValue(resendToken);
     sheet.getRange(targetRowNum, cfg.updatedCol).setValue(nowKst);
 
@@ -1023,6 +1404,11 @@ function doPost(e) {
       sheet.getRange(targetRowNum, feedbackColToWrite).setValue(feedback);
     }
     sheet.getRange(targetRowNum, cfg.statusCol).setValue(nextStatus);
+    if (nextStatus === "최종승인" && cfg.pubVerifyStatusCol) {
+      var schedNorm = normalizeSchedDateTime_(targetInfo);
+      if (schedNorm && cfg.pubSchedCol) sheet.getRange(targetRowNum, cfg.pubSchedCol).setValue(schedNorm);
+      sheet.getRange(targetRowNum, cfg.pubVerifyStatusCol).setValue("대기");
+    }
     sheet.getRange(targetRowNum, cfg.handledCol).setValue("");
     var nextToken = itemId + ":v" + rev + ":" + nextStatus;
     sheet.getRange(targetRowNum, cfg.tokenCol).setValue(nextToken);
@@ -1039,13 +1425,12 @@ function doPost(e) {
   return jsonResponse_({ ok: false, error: "INVALID_POST_ACTION" });
 }
 
-// ★ 초고속 시트 전용 status 응답 (드라이브 루프 0회 · 0.4초 내 즉시 반환!)
 function readAllInspectionData_() {
   var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
   var driveCheck = checkDriveAccess_();
   var result = {
     ok: true,
-    schemaVersion: "6.2",
+    schemaVersion: "6.4",
     driveAuthorized: driveCheck.authorized,
     driveAuthError: driveCheck.error,
     fetchedAt: Utilities.formatDate(new Date(), "Asia/Seoul", "yyyy-MM-dd HH:mm:ss"),
