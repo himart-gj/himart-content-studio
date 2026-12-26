@@ -1,11 +1,11 @@
-const CACHE_NAME = 'himart-content-studio-v14';
+const CACHE_NAME = 'himart-content-studio-v15';
 const ASSETS = [
   './',
   './index.html',
-  './data.js?v=14',
-  './ui-core.js?v=14',
-  './ui-views.js?v=14',
-  './ui.js?v=14',
+  './data.js?v=15',
+  './ui-core.js?v=15',
+  './ui-views.js?v=15',
+  './ui.js?v=15',
   './manifest.webmanifest',
   './icon.svg'
 ];
@@ -28,6 +28,8 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
+
+  // 구글 시트·Apps Script·드라이브 미디어는 항상 실시간 네트워크 우선
   if (
     url.hostname.includes('script.google.com') ||
     url.hostname.includes('googleusercontent.com') ||
@@ -39,13 +41,28 @@ self.addEventListener('fetch', (event) => {
     );
     return;
   }
+
+  // 앱 자체 정적 파일(HTML/JS/아이콘)은 캐시 0.01초 즉시 반환 + 백그라운드 최신화(Stale-While-Revalidate)
+  if (url.origin === self.location.origin) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then((cache) =>
+        cache.match(req).then((cachedRes) => {
+          const networkFetch = fetch(req)
+            .then((freshRes) => {
+              if (freshRes && freshRes.ok) {
+                cache.put(req, freshRes.clone());
+              }
+              return freshRes;
+            })
+            .catch(() => cachedRes);
+          return cachedRes || networkFetch;
+        })
+      )
+    );
+    return;
+  }
+
   event.respondWith(
-    fetch(req)
-      .then((res) => {
-        const clone = res.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
-        return res;
-      })
-      .catch(() => caches.match(req))
+    fetch(req).catch(() => caches.match(req))
   );
 });

@@ -627,9 +627,6 @@ async function hydrateItemMediaViaBridge(item, isBackgroundPrefetch) {
         const firstImg = activePost.blocks.find(b => b.type === 'image');
         if (firstImg) item.thumbUrl = resolveBlogImageSrc(firstImg, false);
       }
-      // ★ 14장 직렬 Base64 다운로드 루프 완전 제거!
-      // 이미지는 브라우저가 구글 CDN(drive.google.com/thumbnail)에서 14장 병렬로 0.3~0.5초 만에 즉시 그리며,
-      // 만일 비공개 파일이 섞여 있으면 개별 <img>의 onerror(handleDriveImgFallback)가 해당 사진만 즉시 복구합니다.
     } else if (item.tabKey === 'reels') {
       const prepareDriveReelVideo = async (verObj, verKind, verLabel) => {
         if (!verObj) return;
@@ -646,7 +643,6 @@ async function hydrateItemMediaViaBridge(item, isBackgroundPrefetch) {
         if (!isBackgroundPrefetch && appState.selectedItemKey === itemKey) renderItemDetailBody(item);
 
         try {
-          // V6.1이 연결되어 있으면 fast_only=1로 0.3초 만에 파일 공유 개통 + 구글 미디어 직접 스트리밍 URL을 먼저 받아 즉시 재생 시작!
           const useFastDirect = (parseFloat(appState.schemaVersion) || 0) >= 6.1;
           const url = `${appState.bridgeUrl}${sep}action=video_b64&pin=${encodeURIComponent(appState.bridgePin)}&id=${encodeURIComponent(vidDriveId)}&date=${encodeURIComponent(dateHint)}&ver=${encodeURIComponent(verLabel)}${useFastDirect ? '&fast_only=1' : ''}`;
           const r = await fetch(url);
@@ -723,13 +719,11 @@ async function hydrateItemMediaViaBridge(item, isBackgroundPrefetch) {
                   loadedMetaBundle = true;
                   changed = true;
                 } else if (d && d.error === 'UNKNOWN_ACTION') {
-                  // V6.1 브릿지를 아직 쓰는 경우: 최소한 시트 메인미디어가 MP4면 video_b64로 바로 재생 가능하게 자동 폴백!
                   appState.apiUpgradeNeeded = true;
                 }
               }
             } catch (e) {}
 
-            // 구버전(V6.1) 브릿지 호환 폴백: meta_pair_bundle이 없을 때 시트 메인미디어(MP4/이미지) 및 카피 텍스트로 임시 세트 조립
             if (!loadedMetaBundle) {
               const buildLegacyFallbackBundle = async (verObj, verKind, verLabel) => {
                 if (!verObj || (!verObj.mediaLink && !verObj.folderLink && !verObj.copyText)) return;
@@ -798,7 +792,6 @@ async function hydrateItemMediaViaBridge(item, isBackgroundPrefetch) {
         }
       }
 
-      // 썸네일 자동 보강 (릴스 커버 또는 캐러셀 1번 카드 또는 단일 이미지 1번)
       const activeBundle = (item.finalVer && item.finalVer.metaBundle) || (item.initialVer && item.initialVer.metaBundle);
       if (activeBundle && Array.isArray(activeBundle.creatives)) {
         for (const cr of activeBundle.creatives) {
@@ -831,22 +824,26 @@ async function hydrateItemMediaViaBridge(item, isBackgroundPrefetch) {
   }
 }
 
-// ★ 화면이 뜨자마자 뒤에서 최근 검수 항목(블로그 2건 + 릴스 2건)을 조용히 미리 준비 (카드 누르는 순간 0.1초 즉시 오픈!)
+// ★ 우선순위 병렬 프리패치: 미게시감지 · 검수대기 · 수정요청 항목을 최우선으로 최대 4건 동시 병렬 준비 (클릭 즉시 0.05초 오픈!)
 function scheduleBackgroundPrefetch() {
   if (!appState.bridgeUrl || !appState.driveAuthorized) return;
   clearTimeout(window._bgPrefetchTimer);
   window._bgPrefetchTimer = setTimeout(async () => {
-    const targets = [
-      ...appState.items.filter(x => x.source === 'inspection' && x.tabKey === 'meta').slice(0, 2),
-      ...appState.items.filter(x => x.source === 'inspection' && x.tabKey === 'blog').slice(0, 2),
-      ...appState.items.filter(x => x.source === 'inspection' && x.tabKey === 'reels').slice(0, 2)
-    ];
-    for (const it of targets) {
-      if (appState.prefetchedSignatures[it.versionSignature]) continue;
-      appState.prefetchedSignatures[it.versionSignature] = true;
-      await hydrateItemMediaViaBridge(it, true);
-    }
-  }, 180);
+    const urgencyRank = (x) => {
+      const b = classifyItemBucket(x);
+      if (b === 'ACTION_NEEDED') return 0;
+      if (b === 'IN_PROGRESS') return 1;
+      return 2;
+    };
+    const candidates = appState.items
+      .filter(x => x.source === 'inspection' && x.tabKey !== 'plan' && !appState.prefetchedSignatures[x.versionSignature])
+      .slice()
+      .sort((a, b) => urgencyRank(a) - urgencyRank(b))
+      .slice(0, 4);
+    if (candidates.length === 0) return;
+    candidates.forEach(it => { appState.prefetchedSignatures[it.versionSignature] = true; });
+    await Promise.all(candidates.map(it => hydrateItemMediaViaBridge(it, true)));
+  }, 120);
 }
 
 function syncPlayAllVisibleReelVideos(resetToZero) {
@@ -1013,7 +1010,7 @@ function buildMergedStateV5(raw) {
     });
   });
 
-  // 3) 03_블로그_원고검수 (버전 서명이 일치할 때만 캐시 재사용 -> 새 작업/새 수정본 등록 시 즉시 새 파일 로드!)
+  // 3) 03_블로그_원고검수
   (raw.blogRows || []).forEach(row => {
     const itemId = String(row[0] || '').trim();
     if (!itemId || itemId === '항목ID') return;
@@ -1298,7 +1295,3 @@ function buildMergedStateV5(raw) {
     crosslock: (raw.crosslockList || []).slice()
   };
 }
-
-// ============================================================================
-// 실시간 시트 · Apps Script V6.1 동기화 (시트 선표시 -> 백그라운드 프리패치)
-// ============================================================================
