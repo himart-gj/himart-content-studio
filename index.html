@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="robots" content="noindex, nofollow">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>롯데하이마트 경기광주점 · 콘텐츠 검수 스튜디오 V6.2</title>
+  <title>롯데하이마트 경기광주점 · 콘텐츠 검수 스튜디오 V6.4</title>
   <meta name="theme-color" content="#FDFEFF">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -127,7 +127,7 @@
         </button>
         <button type="button" data-nav-view="dashboard" class="tactile h-8 sm:h-9 px-2.5 sm:px-3 rounded-xl bg-[#131924] text-white flex items-center gap-2 shrink-0 cursor-pointer">
           <span class="px-1.5 py-0.5 rounded bg-[#E60012] text-white text-[10.5px] font-black tracking-tight leading-none">HIMART</span>
-          <span class="text-xs font-extrabold tracking-tight whitespace-nowrap">콘텐츠 검수 V6.2</span>
+          <span class="text-xs font-extrabold tracking-tight whitespace-nowrap">콘텐츠 검수 V6.4</span>
         </button>
         <span id="header-sync-badge" class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#EFF6FF] text-[#1B64DA] text-[11px] font-bold truncate max-w-[150px] sm:max-w-none">
           <span id="header-sync-dot" class="w-1.5 h-1.5 rounded-full bg-[#1B64DA] shrink-0"></span>
@@ -241,13 +241,13 @@
     </div>
   </div>
 
-  <!-- MODAL 3: 내 API (Apps Script V6.2 드라이브 영상·원고 스트리밍 & 재푸시) 설정 -->
+  <!-- MODAL 3: 내 API (Apps Script V6.4 드라이브 영상·원고 스트리밍 & 재푸시) 설정 -->
   <div id="sync-modal" class="hidden fixed inset-0 z-50 bg-[#131924]/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="bg-[#FDFEFF] border border-[#E2E8F0] rounded-t-[22px] sm:rounded-[22px] max-w-lg w-full max-h-[92vh] overflow-y-auto p-5 space-y-4 shadow-2xl">
       <div class="flex items-start justify-between gap-3 pb-3 border-b border-[#E2E8F0]">
         <div>
-          <h3 class="text-base font-extrabold text-[#131924]">내 API 연동 설정 (Apps Script V6.2)</h3>
-          <p class="text-xs text-[#4E5968] mt-0.5">V6.2 코드를 붙여넣은 뒤 편집기 상단 <strong>[▷ 실행]</strong> 버튼을 딱 1번 눌러 드라이브 읽기 권한을 허용하고 새 버전으로 배포하면, 릴스 최초본·최종본 동시 재생과 실제 네이버 블로그 미리보기가 즉시 열립니다.</p>
+          <h3 class="text-base font-extrabold text-[#131924]">내 API 연동 설정 (Apps Script V6.4)</h3>
+          <p class="text-xs text-[#4E5968] mt-0.5">V6.4 코드를 붙여넣은 뒤 편집기 상단 <strong>[▷ 실행]</strong> 버튼을 딱 1번 눌러 드라이브 읽기 권한을 허용하고 새 버전으로 배포하면, 릴스 최초본·최종본 동시 재생과 실제 네이버 블로그 미리보기가 즉시 열립니다.</p>
         </div>
         <button id="btn-close-sync" type="button" class="p-1.5 rounded-xl bg-[#F1F5F9] hover:bg-[#E2E8F0] text-[#4E5968] cursor-pointer">
           <i data-lucide="x" class="w-5 h-5"></i>
@@ -257,13 +257,13 @@
       <div class="space-y-2.5">
         <div class="p-3 rounded-xl bg-[#FFFBEB] border border-[#FDE68A] text-xs text-[#92400E] space-y-1 leading-relaxed">
           <div class="font-extrabold">★ 드라이브 블로그 원고·릴스 최초본 영상 활성화 2단계 (최초 1회)</div>
-          <div>1. 아래 <strong>[Apps Script V6.2 전체 코드 복사]</strong> 후 <strong>뮤즈검수 편집기</strong>에 붙여넣고 저장(<code>Ctrl+S</code>)</div>
+          <div>1. 아래 <strong>[Apps Script V6.4 전체 코드 복사]</strong> 후 <strong>뮤즈검수 편집기</strong>에 붙여넣고 저장(<code>Ctrl+S</code>)</div>
           <div>2. 편집기 상단 <strong>[▷ 실행]</strong> 버튼(<code>authorizeDriveAndMail</code>) 클릭 → 권한 <strong>[허용]</strong> 후 <strong>[배포 &gt; 배포 관리 &gt; 연필 &gt; 새 버전 &gt; 배포]</strong></div>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <button id="btn-copy-gas-code" type="button" class="tactile h-10 px-3 rounded-xl bg-[#131924] hover:bg-[#1E293B] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer">
-            <i data-lucide="copy" class="w-3.5 h-3.5 text-[#60A5FA]"></i>Apps Script V6.2 코드 복사
+            <i data-lucide="copy" class="w-3.5 h-3.5 text-[#60A5FA]"></i>Apps Script V6.4 코드 복사
           </button>
           <a href="https://script.google.com/d/1zyim4taJv0yt5LxAY0RolsQy_hvLs2AvXgFBSbyDE6XlhH3CUdTIcFBc/edit" target="_blank" rel="noopener noreferrer" class="tactile h-10 px-3 rounded-xl bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1B64DA] border border-[#BFDBFE] text-xs font-extrabold inline-flex items-center justify-center gap-1.5">
             <span>뮤즈검수 편집기 바로 열기</span>
@@ -371,7 +371,9 @@
     완료되었습니다.
   </div>
 
-  <script src="./data.js?v=12"></script>
-  <script src="./ui.js?v=12"></script>
+  <script src="./data.js?v=14"></script>
+  <script src="./ui-core.js?v=14"></script>
+  <script src="./ui-views.js?v=14"></script>
+  <script src="./ui.js?v=14"></script>
 </body>
 </html>

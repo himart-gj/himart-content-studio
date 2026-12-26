@@ -1,9 +1,11 @@
-const CACHE_NAME = 'himart-content-studio-v12';
+const CACHE_NAME = 'himart-content-studio-v14';
 const ASSETS = [
   './',
   './index.html',
-  './data.js?v=12',
-  './ui.js?v=12',
+  './data.js?v=14',
+  './ui-core.js?v=14',
+  './ui-views.js?v=14',
+  './ui.js?v=14',
   './manifest.webmanifest',
   './icon.svg'
 ];
