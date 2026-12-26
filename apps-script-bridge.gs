@@ -471,7 +471,6 @@ function sendSignalMail_(recipient, cfg, itemId, targetInfo, rev, status, score,
 }
 
 // ★ [신규 V6.3] 기존 검수 신호와 제목으로 명확히 구분되는 미게시감지 전용 긴급 복구 메일
-// 제목 포맷 예: [미게시감지] BLOG-20261225 16:51 예정 / 네이버 블로그 미게시
 function sendUnpostedSignalMail_(recipient, cfg, itemId, pubSched, pubVerifyAt, rev, status, fileLink, summary, feedback, sheetUrl, pushBadge) {
   var shortTime = extractShortTime_(pubSched);
   var chLabel = cfg.channelLabel || cfg.name;
@@ -1169,7 +1168,7 @@ function doGet(e) {
 
   var action = String(params.action || "status").trim();
   if (action === "status") {
-    return jsonResponse_(readAllInspectionData_());
+    return jsonResponse_(readAllInspectionData_(String(params.bust_aux || "") === "1"));
   }
   if (action === "quarantine_old") {
     return jsonResponse_(autoQuarantineSupersededRevisions_(null, true));
@@ -1216,7 +1215,7 @@ function doPost(e) {
   }
 
   var action = String(payload.action || "").trim();
-  if (action === "status") return jsonResponse_(readAllInspectionData_());
+  if (action === "status") return jsonResponse_(readAllInspectionData_(Boolean(payload.bust_aux)));
   if (action === "quarantine_old") return jsonResponse_(autoQuarantineSupersededRevisions_(null, true));
   if (action === "meta_pair_bundle") return jsonResponse_(serveDriveMetaPairBundle_(payload));
   if (action === "post_pair_json") return jsonResponse_(serveDrivePostPairJson_(payload));
@@ -1424,7 +1423,7 @@ function doPost(e) {
   return jsonResponse_({ ok: false, error: "INVALID_POST_ACTION" });
 }
 
-function readAllInspectionData_() {
+function readAllInspectionData_(bustAux) {
   var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
   var driveCheck = checkDriveAccess_();
   var result = {
@@ -1439,6 +1438,7 @@ function readAllInspectionData_() {
     crosslock: []
   };
 
+  // 1) 메인 교차검수 통합 대장은 항상 100% 실시간 직결 조회 (~0.3초)
   for (var c = 0; c < SHEET_CONFIGS.length; c++) {
     var cfg = SHEET_CONFIGS[c];
     var sheet = ss.getSheetByName(cfg.name);
@@ -1448,6 +1448,23 @@ function readAllInspectionData_() {
         if (!String(rows[r][0] || "").trim()) continue;
         result.inspection[cfg.key].push(rows[r]);
       }
+    }
+  }
+
+  // 2) 대용량 보조 시트 2개(마스터 교차잠금 1.5MB + 릴스 발송큐)는 5분 메모리 캐시로 2초 병목 제거!
+  var cache = (typeof CacheService !== "undefined" && CacheService.getScriptCache) ? CacheService.getScriptCache() : null;
+  var auxCacheKey = "V64_AUX_SHEETS_CACHE";
+  if (!bustAux && cache) {
+    var cachedAux = cache.get(auxCacheKey);
+    if (cachedAux) {
+      try {
+        var parsedAux = JSON.parse(cachedAux);
+        result.crosslock = parsedAux.crosslock || [];
+        result.blog_history_recent = parsedAux.blog_history_recent || [];
+        result.reels_queue_recent = parsedAux.reels_queue_recent || [];
+        result.auxCached = true;
+        return result;
+      } catch (eAux) {}
     }
   }
 
@@ -1501,6 +1518,19 @@ function readAllInspectionData_() {
       result.reels_queue_recent = validRq.slice(-8);
     }
   } catch (e2) {}
+
+  if (cache) {
+    try {
+      var auxPayload = JSON.stringify({
+        crosslock: result.crosslock,
+        blog_history_recent: result.blog_history_recent,
+        reels_queue_recent: result.reels_queue_recent
+      });
+      if (auxPayload.length < 95000) {
+        cache.put(auxCacheKey, auxPayload, 300);
+      }
+    } catch (ePut) {}
+  }
 
   return result;
 }
