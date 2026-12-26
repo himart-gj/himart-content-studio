@@ -51,7 +51,6 @@ function buildMetaSponsoredAdCardHtml(item, itemKey, verKind, creative, crIdx, s
     const cacheKey = `${vidId || item.itemId}::${verKind}::${item.versionSignature}`;
     const playUrl = appState.driveVideoBlobCache[cacheKey] || (creative.video && creative.video.directUrl) || '';
     const coverId = (creative.cover && creative.cover.id) || '';
-    const coverRaw = coverId ? `https://drive.google.com/file/d/${coverId}/view` : '';
     const vidViewUrl = (creative.video && creative.video.viewUrl) || (verObj && verObj.mediaLink) || '';
 
     const uid = `meta_ig_${verKind}_${crIdx}_${Math.random().toString(36).slice(2, 7)}`;
@@ -143,7 +142,6 @@ function buildMetaSponsoredAdCardHtml(item, itemKey, verKind, creative, crIdx, s
           ${targetBadge ? `<span class="px-2 py-0.5 rounded-md bg-[#EFF6FF] text-[#1B64DA] border border-[#BFDBFE] text-[10.5px] font-extrabold">${escapeHtml(targetBadge)}</span>` : ''}
         </div>
 
-        <!-- 실제 인스타/페북 스폰서드 캐러셀 피드 카드 프레임 -->
         <div class="rounded-2xl border border-[#CBD5E1] bg-white overflow-hidden shadow-xs">
           <div class="px-3 py-2 border-b border-[#F1F5F9] flex items-center justify-between">
             <div class="flex items-center gap-2 min-w-0">
@@ -171,7 +169,6 @@ function buildMetaSponsoredAdCardHtml(item, itemKey, verKind, creative, crIdx, s
             ` : ''}
           </div>
 
-          <!-- 캐러셀 전체 카드 한눈에 썸네일 스트립 (클릭 시 양쪽 같은 번호 카드로 즉시 이동!) -->
           <div class="px-2.5 py-2 bg-[#F8FAFC] border-t border-[#E2E8F0] flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             ${slides.map((sl, sIdx) => `
               <button type="button" data-meta-carousel-goto="${sIdx}" data-meta-cr-key="${escapeHtml(stateKey)}" class="relative w-11 h-14 rounded-lg overflow-hidden border-2 shrink-0 cursor-pointer transition-all ${sIdx === curSlideIdx ? 'border-[#E60012] ring-2 ring-[#E60012]/25 scale-[1.03]' : 'border-[#CBD5E1] opacity-70 hover:opacity-100'}">
@@ -181,7 +178,6 @@ function buildMetaSponsoredAdCardHtml(item, itemKey, verKind, creative, crIdx, s
             `).join('')}
           </div>
 
-          <!-- 메타 스폰서드 하단 헤드라인 + CTA 바 -->
           <div class="px-3 py-2.5 bg-white border-t border-[#E2E8F0] flex items-center justify-between gap-2">
             <div class="min-w-0">
               <div class="text-[11.5px] font-extrabold text-[#131924] truncate">${escapeHtml(headline)}</div>
@@ -196,7 +192,7 @@ function buildMetaSponsoredAdCardHtml(item, itemKey, verKind, creative, crIdx, s
     `;
   }
 
-  // (C) 단일/비율별 피드 이미지 세트 (4:5 + 1:1 동시 보유 시 비율 전환 및 모두 보기 지원!)
+  // (C) 단일/비율별 피드 이미지 세트
   const imgs = Array.isArray(creative.images) ? creative.images : [];
   const ratioKey = `${itemKey}::ratio::cr${crIdx}`;
   const selectedRatio = appState.metaImageRatioMap[ratioKey] || (imgs.length > 1 ? 'all' : 'single');
@@ -288,7 +284,6 @@ function buildMetaMultiCreativeStudioHtml(item, itemKey) {
     ? `최종 확정본 (v${escapeHtml(item.rev)} · ${escapeHtml((item.finalVer && item.finalVer.score) || item.activeScore || '-')}점)`
     : `중간 수정본 (v${escapeHtml(item.rev)} · ${escapeHtml(item.status)}${item.finalVer && item.finalVer.score ? ` · ${escapeHtml(item.finalVer.score)}점` : ' · 재검수 대기'})`;
 
-  // 아직 드라이브 번들을 불러오는 중이거나 브릿지 미연결인 경우 안내 + 시트 카피 즉시 표시
   let topLoadingOrUpgradeNotice = '';
   if (isHydrating && maxLen === 0) {
     topLoadingOrUpgradeNotice = `
@@ -306,10 +301,9 @@ function buildMetaMultiCreativeStudioHtml(item, itemKey) {
     `;
   }
 
-  // 소재 세트 선택 탭 바 (예: [전체 세트 연속 보기] [① 릴스 15초] [② 캐러셀 5장] [③ 단일 이미지 2종])
   let selectorTabsHtml = '';
   if (maxLen > 1) {
-    const curSel = appState.metaCreativeIdx || 0; // 0 = 전체 세트 한눈에, 1..N = 해당 세트 집중 비교
+    const curSel = appState.metaCreativeIdx || 0;
     const refList = finalCreatives.length >= initCreatives.length ? finalCreatives : initCreatives;
     selectorTabsHtml = `
       <div class="rounded-2xl bg-[#F8FAFC] border border-[#E2E8F0] p-2.5 flex items-center justify-between gap-2 flex-wrap">
@@ -399,7 +393,6 @@ function buildMetaMultiCreativeStudioHtml(item, itemKey) {
       `;
     }).join('');
   } else {
-    // 브릿지 미연결 또는 제작의뢰 대기(v0) 상태일 때 시트 정보 표시
     setsCompareHtml = item.hasRework && item.finalVer ? `
       <div class="side-by-side-grid">
         <div class="rounded-2xl border border-[#FECDD3] bg-white p-3 space-y-2">
@@ -446,7 +439,7 @@ function buildMetaMultiCreativeStudioHtml(item, itemKey) {
 }
 
 // ============================================================================
-// 상세 모달 렌더러 (양쪽 릴스 동시 고속 재생 + 커버 팝업 + 실제 네이버 블로그 + 직전 메일 재푸시)
+// 상세 모달 렌더러
 // ============================================================================
 function openItemDetailModal(key) {
   const [tabKey, itemId] = String(key || '').split('::');
@@ -1000,14 +993,15 @@ document.addEventListener('DOMContentLoaded', () => {
   } catch (e) {}
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js?v=14').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=15').catch(() => {});
   }
 
   loadSavedBridgeConfig();
+  restoreInstantSnapshot();
   renderApp();
-  fetchDirectLiveSheets(true);
+  fetchDirectLiveSheets(true, false);
 
-  document.getElementById('btn-live-refresh').addEventListener('click', () => fetchDirectLiveSheets(false));
+  document.getElementById('btn-live-refresh').addEventListener('click', () => fetchDirectLiveSheets(false, true));
   document.getElementById('btn-open-sync').addEventListener('click', () => openOverlayModal('sync-modal'));
   document.getElementById('btn-save-bridge').addEventListener('click', saveBridgeConfigFromInputs);
   document.getElementById('btn-copy-gas-code').addEventListener('click', () => copyTextSafe(GAS_BRIDGE_SOURCE, 'Apps Script V6.4 경량 통합 코드가'));
@@ -1051,3 +1045,26 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 });
+
+// 앱 화면으로 다시 돌아왔을 때(카톡·메일·제미나이 확인 후 복귀) 수동 새로고침 없이 0.3초 만에 새 상태 자동 인식!
+function triggerAutoRecognitionIfStale() {
+  if (document.visibilityState && document.visibilityState !== 'visible') return;
+  if (appState.isSyncing) return;
+  if (appState.overlayStack.includes('meta-brief-modal') || appState.overlayStack.includes('sync-modal')) return;
+  if (Date.now() - (appState.lastSyncEpochMs || 0) < 8000) return;
+  fetchDirectLiveSheets(true, false);
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    triggerAutoRecognitionIfStale();
+  }
+});
+window.addEventListener('focus', triggerAutoRecognitionIfStale);
+if (typeof setInterval === 'function') setInterval(() => {
+  if ((!document.visibilityState || document.visibilityState === 'visible') && !appState.isSyncing) {
+    if (!appState.overlayStack.includes('meta-brief-modal') && !appState.overlayStack.includes('sync-modal')) {
+      fetchDirectLiveSheets(true, false);
+    }
+  }
+}, 45000);
