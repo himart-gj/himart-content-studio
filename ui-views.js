@@ -1,5 +1,54 @@
 // 롯데하이마트 경기광주점 · 콘텐츠 검수 & 실제 게시 검증 통합 스튜디오 V6.4 (Live Sync & Channel Views)
-async function fetchDirectLiveSheets(silent) {
+const SNAPSHOT_STORAGE_KEY = 'himart_studio_snapshot_v64';
+
+function saveInstantSnapshot(rawData, meta) {
+  if (!rawData) return;
+  try {
+    const payload = JSON.stringify({
+      savedAtMs: Date.now(),
+      schemaVersion: meta.schemaVersion || appState.schemaVersion || '',
+      driveAuthorized: appState.driveAuthorized,
+      sourceLabel: meta.sourceLabel || appState.syncSourceLabel || '',
+      lastSyncedAt: meta.lastSyncedAt || appState.lastSyncedAt || '',
+      rawData: {
+        planRows: (rawData.planRows || []).slice(-12),
+        reelsRows: (rawData.reelsRows || []).slice(-16),
+        blogRows: (rawData.blogRows || []).slice(-16),
+        metaRows: (rawData.metaRows || []).slice(-12),
+        reelsQueueRows: (rawData.reelsQueueRows || []).slice(-6),
+        blogHistRows: (rawData.blogHistRows || []).slice(-6),
+        crosslockList: (rawData.crosslockList || []).slice(-24)
+      }
+    });
+    if (payload.length < 350000) {
+      localStorage.setItem(SNAPSHOT_STORAGE_KEY, payload);
+    }
+  } catch (e) {}
+}
+
+function restoreInstantSnapshot() {
+  try {
+    const rawStr = localStorage.getItem(SNAPSHOT_STORAGE_KEY);
+    if (!rawStr) return false;
+    const parsed = JSON.parse(rawStr);
+    if (!parsed || !parsed.rawData) return false;
+    const built = buildMergedStateV5(parsed.rawData);
+    appState.items = built.merged;
+    appState.crosslock = built.crosslock.slice().sort((a, b) => String(b.date + b.time).localeCompare(String(a.date + a.time)));
+    if (parsed.schemaVersion) appState.schemaVersion = parsed.schemaVersion;
+    if (typeof parsed.driveAuthorized === 'boolean') appState.driveAuthorized = parsed.driveAuthorized;
+    appState.liveReadConnected = true;
+    appState.needsApiSetup = !appState.bridgeUrl;
+    appState.syncSourceLabel = parsed.sourceLabel || '즉시 복원됨';
+    appState.lastSyncedAt = parsed.lastSyncedAt || '방금';
+    appState.lastBoardSignature = built.merged.map(x => x.versionSignature).join('||') + '##' + built.crosslock.length;
+    return built.merged.length > 0 || built.crosslock.length > 0;
+  } catch (e) {
+    return false;
+  }
+}
+
+async function fetchDirectLiveSheets(silent, manualBust) {
   appState.isSyncing = true;
   updateHeaderBadge();
 
@@ -12,7 +61,7 @@ async function fetchDirectLiveSheets(silent) {
     if (appState.bridgeUrl) {
       try {
         const sep = appState.bridgeUrl.includes('?') ? '&' : '?';
-        const res = await fetch(`${appState.bridgeUrl}${sep}action=status&pin=${encodeURIComponent(appState.bridgePin)}&_=${Date.now()}`);
+        const res = await fetch(`${appState.bridgeUrl}${sep}action=status&pin=${encodeURIComponent(appState.bridgePin)}${manualBust ? '&bust_aux=1' : ''}&_=${Date.now()}`);
         if (res.ok) {
           const d = await res.json();
           if (d && d.ok) {
@@ -87,26 +136,43 @@ async function fetchDirectLiveSheets(silent) {
 
     appState.needsApiSetup = !appState.bridgeUrl;
     const built = buildMergedStateV5(rawData || {});
+    const nextBoardSig = built.merged.map(x => x.versionSignature).join('||') + '##' + built.crosslock.length;
+    const boardChanged = nextBoardSig !== appState.lastBoardSignature;
+
     appState.items = built.merged;
     appState.crosslock = built.crosslock.slice().sort((a, b) => String(b.date + b.time).localeCompare(String(a.date + a.time)));
     appState.liveReadConnected = Boolean(rawData);
     appState.syncSourceLabel = sourceLabel || (appState.bridgeUrl ? 'API 응답 확인 필요' : '우측 상단 [API 설정] 필요');
     appState.isSyncing = false;
+    appState.lastSyncEpochMs = Date.now();
+    appState.lastBoardSignature = nextBoardSig;
 
     const now = new Date();
     appState.lastSyncedAt = snapTime || `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
-    renderApp();
-    if (appState.selectedItemKey) {
-      const [tk, iid] = appState.selectedItemKey.split('::');
-      const openIt = appState.items.find(x => x.tabKey === tk && x.itemId === iid);
-      if (openIt) {
-        renderItemDetailBody(openIt);
-        hydrateItemMediaViaBridge(openIt, false);
+    if (rawData) {
+      saveInstantSnapshot(rawData, {
+        schemaVersion: appState.schemaVersion,
+        sourceLabel: appState.syncSourceLabel,
+        lastSyncedAt: appState.lastSyncedAt
+      });
+    }
+
+    // 무음 백그라운드 동기화 시 변경사항이 전혀 없고 모달이 열려 있으면 영상·입력 끊김 방지를 위해 헤더 배지만 조용히 갱신
+    if (silent && !boardChanged && appState.overlayStack.length > 0) {
+      updateHeaderBadge();
+    } else {
+      renderApp();
+      if (appState.selectedItemKey && (boardChanged || !silent)) {
+        const [tk, iid] = appState.selectedItemKey.split('::');
+        const openIt = appState.items.find(x => x.tabKey === tk && x.itemId === iid);
+        if (openIt) {
+          renderItemDetailBody(openIt);
+          hydrateItemMediaViaBridge(openIt, false);
+        }
       }
     }
 
-    // 시트가 화면에 즉시 그려진 직후 백그라운드에서 최근 블로그·릴스 원고/스트리밍 주소를 미리 준비!
     scheduleBackgroundPrefetch();
 
     if (!silent) {
@@ -151,7 +217,7 @@ function saveBridgeConfigFromInputs() {
   } catch (e) {}
 
   closeOverlayModal('sync-modal');
-  fetchDirectLiveSheets(false);
+  fetchDirectLiveSheets(false, true);
 }
 
 // ============================================================================
@@ -194,7 +260,7 @@ async function triggerPushCommand(actionType, tabKey, itemId, customFeedback, ke
     if (!keepModalOpen && appState.overlayStack.includes('detail-modal')) {
       closeOverlayModal('detail-modal');
     }
-    fetchDirectLiveSheets(true);
+    fetchDirectLiveSheets(true, false);
   } catch (err) {
     showToast('전송 오류: Apps Script 배포 권한이 [모든 사용자]인지 확인해 주세요.');
   }
@@ -238,7 +304,7 @@ async function submitMetaAdBrief() {
     closeOverlayModal('meta-brief-modal');
     showToast(data.message || '메타광고 제작 의뢰가 발송되었습니다!');
     navigateToView('meta');
-    fetchDirectLiveSheets(true);
+    fetchDirectLiveSheets(true, false);
   } catch (err) {
     showToast('API 통신 오류: Apps Script 재배포 여부를 확인해 주세요.');
   }
@@ -252,7 +318,7 @@ function updateHeaderBadge() {
 
   if (appState.isSyncing) {
     dot.className = 'w-1.5 h-1.5 rounded-full bg-[#1B64DA] animate-pulse shrink-0';
-    txt.textContent = '동기화 중...';
+    txt.textContent = appState.items.length > 0 ? `${appState.syncSourceLabel || '동기화 중'} · 갱신중` : '동기화 중...';
     badge.className = 'inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#EFF6FF] text-[#1B64DA] text-[11px] font-bold truncate max-w-[150px] sm:max-w-none';
     return;
   }
@@ -502,7 +568,6 @@ function buildNaverBlogMobileHtml(postData, fallbackItem, sidePair) {
       const zoomSrc = resolveBlogImageSrc(b, true);
       const isRep = Boolean(b.is_representative) || idx === 0;
       const imgTitle = b.caption || b.alt || `본문 이미지 ${idx + 1}`;
-      // 첫 2장은 eager 즉시 로드, 나머지는 스크롤에 맞춰 고속 디코딩
       const loadAttr = imgSeq <= 2 ? 'eager' : 'lazy';
       return `
         <figure class="${sidePair ? 'my-3' : 'my-4'}">
@@ -1038,7 +1103,3 @@ function buildChannelItemCardHtml(it) {
     </article>
   `;
 }
-
-// ============================================================================
-// 5. 메타광고 멀티소재 스튜디오 (릴스 단독 · 단일이미지 4:5/1:1 · 캐러셀 카드세트 · 복합 패키지 완벽 지원!)
-// ============================================================================
